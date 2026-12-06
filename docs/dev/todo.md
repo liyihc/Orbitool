@@ -70,3 +70,67 @@
 - 校准时 detail 的 next ion 和双击 ion 跳转
 - 文件找不到时给出提示！
 - 校准参数导出
+
+## Peak Fit：切换、翻页、保存（目标已明确，细节待设计）
+
+### 1. 切换 spectrum 时保存 peak fit 结果，并且落到硬盘
+- 目标：在 Peak Fit 里对一张谱做完 split、改 formula/峰并保存后，切到别的谱再切回来，
+      结果还在；重启程序打开 workspace 也在。现在 `PeakFitInfo`
+      （`Orbitool/models/workspace/peak_fit.py`）只有当前谱一份，`showSelect`
+      （`Orbitool/UI/PeakFitUiPy.py`）一切谱就整份覆盖。
+- 性能：切回来直接恢复结果，不再重跑 `splitPeaks`、formula 计算和 residual。
+- 待设计（用户明确要先考虑）：存什么粒度（fitted peak 参数/formula/tag/筛选状态；
+      峰曲线可由参数重算，residual 可按需重算）；用什么键（calibrated spectrum 的稳定
+      标识，不要用会变的列表下标）；什么时候写盘、什么时候读盘。现状是 workspace 用
+      proxy 临时文件、`info` 在内存里等保存才落盘，运行中哪些该立即写、哪些不该，
+      要先理清，别把读写时序弄得更乱。
+
+### 2. 翻页时保持坐标（已定：锁住当前视野，不按谱各存一套）
+- 目标：连续切换/翻页查看不同 spectrum 时，保持当前 xlim/ylim（含 y-log）不变，
+      下一张谱沿用同一视野，不要每张谱重新 autoscale。做成显示层的「锁定视野」开关。
+- 现状：Noise 的 `plotSelectSpectrum` / `plotNoise`、Peak Fit 的 `plot_peaks` 都会
+      `ax.clear()` 后重算范围；`ui_state` 只存控件值，不存坐标。
+
+### 3. Time series 以用户改过的谱为准
+- 目标：某张谱的 peak/formula 被用户在 Peak Fit 里改过并保存后，算 time series 时
+      优先用这份保存结果，而不是对这张谱重新 split、重新找峰。现在 `calcSeriesItem`
+      （`Orbitool/models/timeseries/functions.py`）对每张 `calibrated_spectra` 一律
+      重算，完全不知道 Peak Fit 里改过什么。
+- 待明确：哪些修改算数（只 formula，还是峰位置/强度/个数/tag 一起）；没改过的谱是否
+      也优先用已保存结果；目标 formula 在该谱保存结果里找不到时留空还是回退自动找；
+      结果里怎么标来源谱。
+
+## 放后面
+
+- [ ] **formula 的系统配置 vs 参数设置**：有些项也许该进系统设置、不必每份 workspace
+      各存一份（现在在 `FormulaInfo`，全局默认在 `setting.json`）。**暂时不改**，
+      等想清楚再定。
+- [ ] **降噪栏的逐峰噪声**：方向 B —— 每个峰单独拟合局部噪声（不是只用全局/质量点噪声
+      曲线在峰位置采样）。**不着急**，先记目标；局部窗口、拟合形式、与现有
+      `denoiseWithParams` 的关系都待定。
+- [ ] **分峰算法替换/切换**：别人研究完后由我接手；保持 `BaseFunc` 抽象，把新实现包成
+      新子类，在 Peak Shape tab 加算法选择（随 workspace 保存），默认仍是
+      `NormalDistributionFunc`。**现在只记目标，不动代码**；若对方只给 MATLAB，先按公式
+      重写。
+
+## 数据平均：多套设置一次跑完，同一时间段多张谱（目标已明确）
+
+### A. 配置多套「设置」，跑一次全部产出
+- 目标：现在要换一份 filter 设置把整个平均流程跑一遍，再换一份跑一遍，再换第三份跑
+      一遍；以后允许配置多套设置（就是 File tab 现在 Spectrum filters / scan stats
+      filters 表里的内容），**跑一次**同时产出每组的结果。每组设置在每个时间段各出一张
+      平均谱，因此同一时间段会平行存在多张谱。
+- 待明确：一套设置是否只含这两张 filter 表，还是也含平均间隔/rtol（建议间隔和 rtol
+      保持全局，否则各组窗口对不齐）；每套设置要不要用户命名（列表里必须能区分）；
+      没有命中任何一套设置的扫描怎么处理（建议忽略并计数）。
+- 保存形式先不纠结，属于过渡设计。
+
+### B. 每张平均谱的设置差异要能导出
+- 目标：同一时间段多张谱时，导出要说明每张谱按哪套设置、哪些扫描平均而来（设置差异、
+      扫描数、源文件、时间范围），供后续对照。
+- 导出格式暂不决定（用户明确先不回答），等 A 的产品形态定了再定。
+
+### C. 下游按组分析
+- 目标：time series / 分析要能同时看到同一时间段的多个平行结果，按设置分组对比，
+      不能让两组因 `start_time` 相同混成一条。`SpectrumInfo` 目前没有组标识，时间又取
+      `start_time`；加组维度的具体方式后续再定。
