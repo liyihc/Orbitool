@@ -30,8 +30,13 @@ with **Save config to workspace**:
 - the ions used in the calibration stage;
 - the mass list.
 
-The **General** settings tab also holds the interface theme — **Follow system**,
-**Light** or **Dark**.
+The **General** settings tab also holds:
+
+- **use cpu cores** — how many CPU cores a task may use. Each core starts a
+  separate parallel worker process, and each worker process needs its own
+  memory, so lowering this value reduces a task's memory use. Lower it when
+  Orbitool warns that the system is short of memory.
+- the interface theme — **Follow system**, **Light** or **Dark**.
 
 **Load config from workspace** imports configuration from another workspace
 file. The config can also be saved as an `.Orbitool` workspace and reloaded —

@@ -14,6 +14,21 @@ Possible reasons and fixes, in any order:
 If that doesn't help, check `log.txt` (next to `Orbitool.exe`) and send it to the
 maintainers listed in the [README](../../readme.md).
 
+## Orbitool says the system is short of memory
+
+A task stopped because Windows could not provide the memory it requested. This is
+a shortage on your machine, not a broken file or a bad setting; the same work
+will run once memory is freed.
+
+- Close other programs to free memory.
+- On the **Settings → General** tab, lower **use cpu cores**. Each core starts a
+  separate worker process, and fewer worker processes need less memory.
+- Retry the task.
+
+The warning shows the current commit and RAM numbers. To help the maintainers,
+click **Open log folder** in the warning (or open `log.txt` next to
+`Orbitool.exe`) and attach the log to your report.
+
 ## Why do exported times have no time zone?
 
 The time zone is not recorded in the RAW file. Note the time zone when you take

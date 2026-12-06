@@ -8,7 +8,10 @@ from typing import Any, Callable, Optional
 from PySide6 import QtCore
 
 from ... import setting
-from ..utils import showInfo, sleep
+from ...errors import is_memory_shortage
+from ...utils.memory import snapshot
+from ..utils import (MEMORY_CAPTION, memory_warning_text, showInfo,
+                     showMemoryWarning, sleep)
 from .manager import Manager
 from .thread import EXCEPTION, Thread
 
@@ -266,7 +269,11 @@ class ui_task:
             def on_error(e: BaseException):
                 logger.error(str(e), exc_info=e)
                 try:
-                    showInfo(str(e))
+                    if is_memory_shortage(e):
+                        showMemoryWarning(
+                            memory_warning_text(snapshot()), MEMORY_CAPTION)
+                    else:
+                        showInfo(str(e))
                 except Exception:
                     logger.error(
                         "failed to show the task error dialog", exc_info=True)
