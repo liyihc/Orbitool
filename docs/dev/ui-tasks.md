@@ -152,6 +152,19 @@ step `msg` is the progress message. `progress.tqdm(...)` is only meaningful on
 the worker thread — a subclass's `func` runs in the process pool, so per-item
 progress there stays with the framework's automatic `read`/`write` reporting.
 
+#### Worker process boundary
+
+A pool worker is a fresh interpreter, and pickle resolves each callable it is
+handed by importing that callable's defining module there. The pool
+initializer and the per-item wrapper therefore do not live in this framework
+([`thread.py`](../../Orbitool/UI/manager/thread.py)): they live in
+[`Orbitool/worker.py`](../../Orbitool/worker.py) (`init_process`,
+`process_item`), which is the **only** place a callable that is pickled to a
+pool worker may live (the readiness probe will join it). That module must stay
+importable without `Orbitool.UI`, Qt, matplotlib or pythonnet — that is what
+keeps a worker's import footprint small. The boundary is enforced by
+[`test_worker_boundary.py`](../../Orbitool/UI/manager/tests/test_worker_boundary.py).
+
 ### `join`: pipeline relay
 
 A relay handler fires while the task that triggered it still holds busy:

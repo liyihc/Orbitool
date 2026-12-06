@@ -1,0 +1,100 @@
+"""The worker-process import boundary for the pool callables.
+
+The pool pickles its initializer and its per-item wrapper into a freshly
+spawned interpreter, so those callables must be importable without the UI
+stack.  These tests drive the boundary in a fresh interpreter and through a
+real spawn pool; they assert on ``sys.modules`` membership, not on private
+helpers or import order.
+"""
+
+import logging
+import multiprocessing
+import subprocess
+import sys
+import traceback
+from pathlib import Path
+
+from Orbitool import setting
+from Orbitool.worker import init_process, process_item
+
+ROOT = Path(__file__).resolve().parents[4]
+
+# A module is forbidden when it is one of these packages or lives under it.
+FORBIDDEN = ("Orbitool.UI", "PySide6", "shiboken6", "matplotlib", "pythonnet", "clr")
+
+# Runs inside the pool worker (where ``process_item`` calls ``eval``) and
+# reports the forbidden modules that ended up in the child's sys.modules.
+UI_PROBE = (
+    "sorted(m for m in __import__('sys').modules if m == 'Orbitool.UI' "
+    "or m.startswith('Orbitool.UI.') "
+    "or m.split('.')[0] in ('PySide6', 'shiboken6', 'matplotlib', 'pythonnet', 'clr'))"
+)
+
+
+def _fresh_import_probe(module_name: str) -> None:
+    """Import ``module_name`` in a fresh interpreter and fail on UI imports.
+
+    A fake ``pytest`` module is installed first so importing the Orbitool
+    package root (settings and logger) does not create or append the
+    repository's ``log.txt``.
+    """
+    script = f"""
+import sys, types
+sys.modules["pytest"] = types.ModuleType("pytest")
+import {module_name}
+forbidden = {FORBIDDEN!r}
+bad = sorted(m for m in sys.modules if any(m == p or m.startswith(p + ".") for p in forbidden))
+if bad:
+    raise SystemExit("forbidden modules loaded: " + ", ".join(bad))
+"""
+    proc = subprocess.run(
+        [sys.executable, "-B", "-c", script],
+        cwd=str(ROOT), capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, (
+        f"fresh interpreter importing {module_name} loaded forbidden modules\n"
+        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
+
+
+def test_worker_module_imports_no_ui_stack_in_a_fresh_interpreter():
+    _fresh_import_probe("Orbitool.worker")
+
+
+def test_pool_callables_are_defined_in_the_worker_module():
+    import Orbitool.UI.manager.thread as thread_module
+
+    assert init_process.__module__ == "Orbitool.worker"
+    assert process_item.__module__ == "Orbitool.worker"
+    # The task machinery re-exports the callables; it must not own them.
+    assert thread_module.init_process is init_process
+    assert thread_module.process_item is process_item
+    assert not hasattr(thread_module.MultiProcess, "process")
+
+
+def _boom(data, **kwargs):
+    raise ValueError(f"boom {data}")
+
+
+def test_process_item_returns_exception_as_value_and_logs_traceback(caplog):
+    with caplog.at_level(logging.ERROR, logger="Orbitool"):
+        result = process_item(7, _boom, "item", {})
+
+    assert isinstance(result, ValueError)
+    assert str(result) == "boom item"
+
+    records = [r for r in caplog.records if r.name == "Orbitool"]
+    assert len(records) == 1
+    assert records[0].getMessage() == "boom item"
+    assert records[0].levelno == logging.ERROR
+    exc_type, exc, tb = records[0].exc_info
+    assert exc_type is ValueError and exc is result
+    formatted = "".join(traceback.format_exception(exc_type, exc, tb))
+    assert "in _boom" in formatted
+
+
+def test_spawned_worker_runs_item_without_importing_the_ui():
+    ctx = multiprocessing.get_context("spawn")
+    with ctx.Pool(1, initializer=init_process, initargs=(setting,)) as pool:
+        loaded_ui = pool.apply_async(
+            process_item, (0, eval, UI_PROBE, {})).get(timeout=300)
+
+    assert loaded_ui == []

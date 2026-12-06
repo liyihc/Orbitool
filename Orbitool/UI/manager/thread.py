@@ -10,7 +10,7 @@ from typing import (Any, Deque, Generator, Generic, Iterable, List, Tuple,
 from PySide6 import QtCore
 
 from ... import setting
-from Orbitool.config import _Setting
+from ...worker import init_process, process_item
 from ..utils import sleep
 from . import manager
 from .progress import ProgressScope
@@ -51,12 +51,6 @@ class Thread(QtCore.QThread):
 Data = TypeVar("Data")
 Result = TypeVar("Result")
 
-def init_process(main_setting: _Setting):
-    import os
-    os.environ["OPENBLAS_NUM_THREADS"] = "1"
-    os.environ["GOTO_NUM_THREADS"] = "1"
-    os.environ["OMP_NUM_THREADS"] = "1"
-    setting.update_from(main_setting)
 
 class MultiProcess(QtCore.QThread, Generic[Data, Result]):
     result_ready = QtCore.Signal(tuple)
@@ -205,7 +199,7 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
                 if self.aborted:
                     return abort()
                 results.append(pool.apply_async(
-                    self.process, (i, self.func, input_data, self.func_kwargs)))
+                    process_item, (i, self.func, input_data, self.func_kwargs)))
                 wait_to_ready(False)
 
             while results:
@@ -226,7 +220,7 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
             for i, data in enumerate(self.tqdm(self.read(file, **self.read_kwargs), "process")):
                 if self.aborted:
                     return
-                yield self.process(i, self.func, data, self.func_kwargs)
+                yield process_item(i, self.func, data, self.func_kwargs)
         ret = self.write(file, read_process(), **self.write_kwargs)
         self.finished_emit((RESULT, ret))
 
@@ -243,16 +237,6 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
             return
         self._rolled_back = True
         self.exception(self.file)
-
-    @final
-    @staticmethod
-    def process(label, func, data, kwargs):
-        try:
-            ret = func(data, **kwargs)
-        except Exception as e:
-            logger.error(str(e), exc_info=e)
-            return e
-        return ret
 
     @staticmethod
     def func(data: Data, **kwargs) -> Result:
