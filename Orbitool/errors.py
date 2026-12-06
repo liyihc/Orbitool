@@ -1,4 +1,8 @@
-"""Classify task and worker exceptions for the user-facing failure dialogs.
+"""Task and worker failure types for the user-facing failure dialogs.
+
+``WorkerFailure`` is raised by the pool watchdog when a worker process dies;
+the classification helpers below decide whether an exception proves a memory
+shortage.
 
 Deliberately stdlib-only and Qt-free: the same classification is used from the
 UI error fallback and may be called around worker code.  Classification is
@@ -22,6 +26,42 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 ERROR_COMMITMENT_LIMIT = 1455
+
+
+def format_exit_code(code: int) -> str:
+    """Show a Windows process exit code as unsigned hex (e.g. ``0xC0000017``)."""
+    return f"0x{code & 0xFFFFFFFF:08X}"
+
+
+class WorkerFailure(Exception):
+    """A pool worker process exited while the pool was open.
+
+    ``startup`` separates a failure before any item ran (the readiness probe
+    could not be answered) from one in the middle of the run.  ``exitcodes``
+    are the Windows exit codes of the workers that died; the dialog shows them
+    unsigned.  ``snapshot_start``/``snapshot_failure`` are the parent's memory
+    counters at pool start and at detection, and ``worker_count`` is the
+    configured pool size.  The message is a technical one-liner for the log;
+    the user-facing wording lives in ``UI/utils/failuredialog.py``.
+    """
+
+    def __init__(self, *, startup: bool, exitcodes=(), snapshot_start=None,
+                 snapshot_failure=None, worker_count=None) -> None:
+        self.startup = bool(startup)
+        self.exitcodes = tuple(exitcodes)
+        self.snapshot_start = snapshot_start
+        self.snapshot_failure = snapshot_failure
+        self.worker_count = worker_count
+        super().__init__(str(self))
+
+    def __str__(self) -> str:
+        phase = "during start-up" if self.startup else "during the run"
+        codes = ", ".join(
+            format_exit_code(code) for code in self.exitcodes) or "unknown"
+        count = (
+            f" workers={self.worker_count}"
+            if self.worker_count is not None else "")
+        return f"worker process exited {phase} (exit code {codes}){count}"
 
 
 def exception_chain(exc: BaseException) -> Iterator[BaseException]:

@@ -49,6 +49,22 @@ name plus the key values at that point — the parameters that matter or the
 result. Don't dump long data; log a count. Exceptions keep their traceback
 (`logger.error(msg, exc_info=e)`).
 
+## Worker lifecycle
+
+A pool worker is a separate interpreter, so its start-up record is the only
+place its own memory numbers can be read:
+
+- The parent records the pool start before submitting the readiness probe:
+  `[MultiProcess] _run() workers=N commit=<used>/<limit> ram=<available>/<total>`
+  (GB, one decimal).
+- Each worker records after `init_process` adopts the settings:
+  `[Worker] init() pid=<pid> working_set=<MB> commit_available=<GB> ram_available=<GB>`.
+- When the watchdog sees a dead worker it adds one
+  `[MultiProcess] watchdog()` error record with the exit code(s) and the
+  counters from pool start and from detection; the task fallback then logs the
+  `WorkerFailure` with its traceback. The dialog shows the same exit code in
+  unsigned hex.
+
 ## When
 
 Emit a record on an obvious active user operation, or at a key moment in the

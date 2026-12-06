@@ -8,10 +8,11 @@ from typing import Any, Callable, Optional
 from PySide6 import QtCore
 
 from ... import setting
-from ...errors import is_memory_shortage
+from ...errors import WorkerFailure, is_memory_shortage
 from ...utils.memory import snapshot
-from ..utils import (MEMORY_CAPTION, memory_warning_text, showInfo,
-                     showMemoryWarning, sleep)
+from ..utils import (MEMORY_CAPTION, WORKER_FAILURE_CAPTION,
+                     memory_warning_text, showInfo, showMemoryWarning,
+                     showWorkerFailure, sleep, worker_failure_text)
 from .manager import Manager
 from .thread import EXCEPTION, Thread
 
@@ -269,7 +270,10 @@ class ui_task:
             def on_error(e: BaseException):
                 logger.error(str(e), exc_info=e)
                 try:
-                    if is_memory_shortage(e):
+                    if isinstance(e, WorkerFailure):
+                        showWorkerFailure(
+                            worker_failure_text(e), WORKER_FAILURE_CAPTION)
+                    elif is_memory_shortage(e):
                         showMemoryWarning(
                             memory_warning_text(snapshot()), MEMORY_CAPTION)
                     else:

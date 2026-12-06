@@ -159,11 +159,43 @@ handed by importing that callable's defining module there. The pool
 initializer and the per-item wrapper therefore do not live in this framework
 ([`thread.py`](../../Orbitool/UI/manager/thread.py)): they live in
 [`Orbitool/worker.py`](../../Orbitool/worker.py) (`init_process`,
-`process_item`), which is the **only** place a callable that is pickled to a
-pool worker may live (the readiness probe will join it). That module must stay
+`process_item`, and the readiness `probe`), which is the **only** place a
+callable that is pickled to a pool worker may live. That module must stay
 importable without `Orbitool.UI`, Qt, matplotlib or pythonnet — that is what
 keeps a worker's import footprint small. The boundary is enforced by
 [`test_worker_boundary.py`](../../Orbitool/UI/manager/tests/test_worker_boundary.py).
+
+#### Worker failure watchdog
+
+A pool worker is a fresh interpreter. It can die during import or with a native
+exit code before it raises anything Python can catch; `multiprocessing.Pool`
+then silently starts a replacement, and the item the dead worker was running
+never completes. Without a watchdog the task would sit at "processing" forever
+([`test_worker_watchdog.py`](../../Orbitool/UI/manager/tests/test_worker_watchdog.py)).
+
+- Right after `Pool(...)`, `_run` snapshots the `Process` objects and submits the
+  readiness probe (`Orbitool/worker.py:probe`). It waits while those held
+  processes are alive and the probe is unanswered; `PROBE_TIMEOUT` in
+  [`thread.py`](../../Orbitool/UI/manager/thread.py) is the generous ceiling for
+  cold-disk/antivirus delays. Every snapshotted worker dead, a probe that never
+  answers, or a probe that raises produces `WorkerFailure(startup=True)` —
+  before any item ran.
+- After the probe answers, a fresh worker snapshot is watched from
+  `wait_to_ready`. Workers never exit on their own while the pool is open (there
+  is no `maxtasksperchild`), so any non-`None` exit code is a crash even if the
+  pool already started a replacement: `WorkerFailure(startup=False)`.
+- Both failures travel the normal result channel (`finished_emit`, first
+  notification wins). The task stops, the pool is terminated, the writing queue
+  is unblocked, and the existing `exception(file)` hook runs exactly once
+  because the abort flag is set — partial results are discarded. A user abort
+  stays `RuntimeError("Aborted")` and is never reported as a worker failure.
+- `WorkerFailure` ([`Orbitool/errors.py`](../../Orbitool/errors.py)) carries
+  `startup`, the exit code(s) and the parent's memory snapshots at pool start
+  and at detection. `showWorkerFailure`
+  ([`failuredialog.py`](../../Orbitool/UI/utils/failuredialog.py)) names the
+  phase and the unsigned hex exit code; it does not claim a memory cause. The
+  parent and workers log their counters as described in
+  [logging.md](logging.md).
 
 ### `join`: pipeline relay
 

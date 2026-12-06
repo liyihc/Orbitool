@@ -29,6 +29,22 @@ The warning shows the current commit and RAM numbers. To help the maintainers,
 click **Open log folder** in the warning (or open `log.txt` next to
 `Orbitool.exe`) and attach the log to your report.
 
+## Orbitool says a worker process failed
+
+A task runs its items in one or more worker processes. One of them stopped
+unexpectedly, so Orbitool stopped the task instead of waiting for an item that
+would never finish.
+
+- If the failure happened while the task was starting, no item had been
+  processed.
+- If it happened in the middle of the run, the partial results were discarded;
+  retry the task to start from clean data.
+- The warning shows the worker's exit code (for example `0xC0000005`). It is a
+  technical identifier; include it in a report.
+
+To help the maintainers, click **Open log folder** (or open `log.txt` next to
+`Orbitool.exe`) and attach the log to your report.
+
 ## Why do exported times have no time zone?
 
 The time zone is not recorded in the RAW file. Note the time zone when you take

@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 from collections import deque
 from multiprocessing import Pool
 from multiprocessing.pool import AsyncResult
@@ -10,7 +11,9 @@ from typing import (Any, Deque, Generator, Generic, Iterable, List, Tuple,
 from PySide6 import QtCore
 
 from ... import setting
-from ...worker import init_process, process_item
+from ...errors import WorkerFailure, format_exit_code
+from ...utils.memory import format_gb, snapshot
+from ...worker import init_process, probe, process_item
 from ..utils import sleep
 from . import manager
 from .progress import ProgressScope
@@ -22,6 +25,75 @@ logger = logging.getLogger("Orbitool")
 # values (0 / empty tuple / None) round-trip untouched.
 RESULT = "result"
 EXCEPTION = "exception"
+
+# Cold-disk and antivirus delays can make the first worker import take minutes;
+# tests monkeypatch this to keep the start-up path quick.
+PROBE_TIMEOUT = 300.0
+
+
+def _dead_worker_exitcodes(processes) -> tuple[int, ...]:
+    """Exit codes of the held process objects that have already exited."""
+    return tuple(
+        code for code in (process.exitcode for process in processes)
+        if code is not None)
+
+
+def _memory_fields(state) -> str:
+    if state is None:
+        return "commit=unavailable ram=unavailable"
+    return (
+        f"commit={format_gb(state.commit_total)}/{format_gb(state.commit_limit)}"
+        f" ram={format_gb(state.ram_available)}/{format_gb(state.ram_total)}")
+
+
+def _log_worker_failure(failure: WorkerFailure) -> None:
+    codes = ", ".join(
+        format_exit_code(code) for code in failure.exitcodes) or "unknown"
+    logger.error(
+        f"[MultiProcess] watchdog() workers={failure.worker_count}"
+        f" exit_codes={codes}"
+        f" start[{_memory_fields(failure.snapshot_start)}]"
+        f" failure[{_memory_fields(failure.snapshot_failure)}]")
+
+
+def _wait_for_probe(pool, processes, start_snapshot, timeout=None,
+                    is_aborted=None):
+    """Submit the readiness probe and wait for a worker to answer.
+
+    ``processes`` are the ``Pool`` workers snapshotted right after creation.
+    A worker that cannot import the task module dies without answering; the
+    held ``Process`` objects keep their ``exitcode`` readable even after the
+    pool drops and replaces the dead worker.  Raises ``WorkerFailure`` with
+    ``startup=True`` when every held worker has exited or the probe misses the
+    timeout.  ``is_aborted`` lets a user abort break the wait without being
+    reported as a worker failure (returns ``None`` then).
+    """
+    if timeout is None:
+        timeout = PROBE_TIMEOUT
+
+    def startup_failure():
+        return WorkerFailure(
+            startup=True,
+            exitcodes=_dead_worker_exitcodes(processes),
+            snapshot_start=start_snapshot,
+            snapshot_failure=snapshot(),
+            worker_count=len(processes))
+
+    result = pool.apply_async(probe)
+    deadline = time.monotonic() + timeout
+    while not result.ready():
+        if is_aborted is not None and is_aborted():
+            return None
+        if all(process.exitcode is not None for process in processes):
+            raise startup_failure()
+        if time.monotonic() >= deadline:
+            raise startup_failure()
+        sleep(.1)
+
+    try:
+        return result.get()
+    except Exception as e:
+        raise startup_failure() from e
 
 
 class Thread(QtCore.QThread):
@@ -169,11 +241,59 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
                 queue.put(None)
                 pool.terminate()
 
+            start_snapshot = snapshot()
+            startup_workers = list(pool._pool)
+            logger.info(
+                f"[MultiProcess] _run() workers={len(startup_workers)} "
+                f"{_memory_fields(start_snapshot)}")
+
+            def stop_worker_failure(failure: WorkerFailure):
+                _log_worker_failure(failure)
+                self.finished_emit((EXCEPTION, failure))
+                # No second notification: set the flag _finish_cleanup needs so
+                # the existing rollback runs exactly once.
+                self.aborted = True
+                abort()
+
+            try:
+                answered = _wait_for_probe(
+                    pool, startup_workers, start_snapshot,
+                    is_aborted=lambda: self.aborted)
+            except WorkerFailure as failure:
+                if self.aborted:
+                    return abort()
+                stop_worker_failure(failure)
+                return
+            if answered is None:  # the user aborted during the probe wait
+                return abort()
+
+            # A worker replaced during the probe must not fail the run at once,
+            # so the mid-run watch starts from a fresh snapshot.
+            run_workers = list(pool._pool)
+
+            def dead_worker_failure():
+                exitcodes = _dead_worker_exitcodes(run_workers)
+                if not exitcodes:
+                    return None
+                return WorkerFailure(
+                    startup=False,
+                    exitcodes=exitcodes,
+                    snapshot_start=start_snapshot,
+                    snapshot_failure=snapshot(),
+                    worker_count=len(run_workers))
+
             def wait_to_ready(force: bool):
                 if len(results) == 0:
                     return
                 ret = results[0]
                 while not ret.ready():
+                    if self.aborted:
+                        return
+                    failure = dead_worker_failure()
+                    if failure is not None:
+                        if not self.aborted:
+                            stop_worker_failure(failure)
+                        return
                     if not force:
                         not_ready_num = len(
                             [r for r in results if not r.ready()])
