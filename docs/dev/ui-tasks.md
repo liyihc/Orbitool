@@ -119,9 +119,7 @@ hand the constructed instance straight to `background`:
 
 ```python
 class Analyze(MultiProcess):
-    @staticmethod
-    def func(data):
-        return analyze_one(data)             # runs in the process pool, per item
+    func = staticmethod(analyze_one)          # model function, not this tab module
 
     @staticmethod
     def read(file, **kwargs):
@@ -155,15 +153,38 @@ progress there stays with the framework's automatic `read`/`write` reporting.
 #### Worker process boundary
 
 A pool worker is a fresh interpreter, and pickle resolves each callable it is
-handed by importing that callable's defining module there. The pool
-initializer and the per-item wrapper therefore do not live in this framework
-([`thread.py`](../../Orbitool/UI/manager/thread.py)): they live in
+handed by importing that callable's defining module there. **Every callable
+pickled to a pool worker — the pool initializer, the per-item wrapper, the
+readiness probe and each task's `func` — must live in a module whose transitive
+imports exclude `Orbitool.UI`, `PySide6`, `matplotlib` and pythonnet/`clr`.**
+
+The framework callables live in
 [`Orbitool/worker.py`](../../Orbitool/worker.py) (`init_process`,
-`process_item`, and the readiness `probe`), which is the **only** place a
-callable that is pickled to a pool worker may live. That module must stay
-importable without `Orbitool.UI`, Qt, matplotlib or pythonnet — that is what
-keeps a worker's import footprint small. The boundary is enforced by
+`process_item`, `probe`), the only home for them; the task machinery imports
+them from there ([`thread.py`](../../Orbitool/UI/manager/thread.py)) and never
+hands its own methods to the pool. A task subclass points `func` at a function
+in the model module that owns the operation — `func = staticmethod(analyze_one)`
+with `analyze_one` under `Orbitool/models/...` — never at a function defined in
+the tab's `*UiPy.py` module. `read`, `read_len`, `write` and `exception` stay on
+the task class: they run in the parent process and are never pickled.
+
+The reason is per-process import cost. The defining module of `func` is
+re-imported in *every* worker, and a tab module pulls in the UI package, Qt,
+matplotlib and — through the workspace/reader chain — pythonnet and the .NET
+runtime. That footprint is multiplied by the worker count exactly when memory is
+tight, which is how the 2026-12-04 incident died importing matplotlib under the
+Windows commit limit. Keeping worker callables UI-free keeps each worker small;
+the decision is recorded in ADR 20261206 (worker callables outside UI).
+
+The boundary is enforced by
 [`test_worker_boundary.py`](../../Orbitool/UI/manager/tests/test_worker_boundary.py).
+One parametrized test imports each item function's `__module__` and
+`Orbitool.worker` in a fresh interpreter and fails when `Orbitool.UI`,
+`PySide6`, `matplotlib`, `pythonnet` or `clr` appears in `sys.modules`; a
+companion scan of the production `*UiPy.py` modules imports every
+`MultiProcess` subclass and fails if its `func` is still defined under
+`Orbitool.UI`. A new task class is discovered by that scan automatically;
+test-only helper subclasses are excluded.
 
 #### Worker failure watchdog
 
