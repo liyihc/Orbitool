@@ -2,7 +2,6 @@ from dataclasses import dataclass
 import logging
 import logging.handlers
 import sys
-from sys import stdout
 from paths import LOG_PATH
 
 
@@ -10,11 +9,15 @@ logLevel = "DEBUG"
 
 formatter = logging.Formatter(
     "%(asctime)s -%(levelname)s- %(message)s")
-std_handler = logging.StreamHandler(stdout)
-std_handler.setFormatter(formatter)
 _logger = logging.getLogger("Orbitool")
 _logger.setLevel(logLevel)
-_logger.addHandler(std_handler)
+# A windowed PyInstaller build has no stdout stream.  A StreamHandler bound to
+# it would fail on the first record ('NoneType' object has no attribute
+# 'write') and hide the error being logged, so attach it only when it exists.
+if sys.stdout is not None:
+    std_handler = logging.StreamHandler(sys.stdout)
+    std_handler.setFormatter(formatter)
+    _logger.addHandler(std_handler)
 # Under pytest, skip the file log so the suite never appends to (or creates) the
 # repository's log.txt.  pytest is imported before the app whenever the suite
 # runs, so this check is reliable at import time.

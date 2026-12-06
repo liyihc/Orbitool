@@ -7,10 +7,34 @@ Where records go, what a record says, and when to emit one. **Format** and
 
 `Orbitool/logger.py` builds the `Orbitool` logger: a `TimedRotatingFileHandler`
 writing `log.txt` next to the executable (`paths.py`, `LOG_PATH`, midnight
-rotation) plus a stdout handler. Emit through the `logger` wrapper —
-`logger.i(TAG, content)` (and `d` / `w` / `error` / `exception` / `critical`) —
-which prepends `[TAG] `. Tests never write this `log.txt` (`conftest.py`; see
-[development.md](development.md)).
+rotation, always UTF-8), plus a stdout handler only when `sys.stdout` exists — a
+windowed PyInstaller build has no console stream, and a handler on it would fail
+with `'NoneType' object has no attribute 'write'` while logging the real error.
+Emit through the `logger` wrapper — `logger.i(TAG, content)` (and `d` / `w` /
+`error` / `exception` / `critical`) — which prepends `[TAG] `. `logger.py` skips
+the file handler when `pytest` is imported, so a test run never writes the
+`log.txt` a user sends to support (see [development.md](development.md)).
+
+## Crash path
+
+`crash.py` at the repository root (stdlib only, importable without `Orbitool`)
+owns failures that happen before or outside the logger. It must not import the
+package: doing so runs settings and logger setup and can replace the original
+traceback with a secondary failure.
+
+- A main-process failure that prevents start-up is logged as UTF-8 with
+  unencodable characters replaced, printed only when `sys.stderr` exists, and
+  shown as one native `MessageBoxW` naming the error and the log path
+  (`handle_main_exception`); Qt may not exist yet.
+- A multiprocessing spawn child (`is_spawn_child`, recognised by the
+  `--multiprocessing-fork` argument in `sys.argv`) redirects `sys.stderr` to
+  `log.txt` at import time, before `freeze_support()` and unpickling, because the
+  stdlib process bootstrap prints a worker's traceback to `sys.stderr` directly
+  instead of through `sys.excepthook`. The child writes the traceback and exits
+  non-zero quietly, without a PyInstaller script-error box per worker
+  (`install_child_logging`).
+- Neither path may raise: a missing stream or an unwritable log is ignored so
+  that the reporting failure never replaces the failure being reported.
 
 ## Format
 

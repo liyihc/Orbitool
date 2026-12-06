@@ -1,7 +1,19 @@
 # -*- coding: utf-8 -*-
 # python 3.14
+import os
+import sys
+
+import crash
+
+if crash.is_spawn_child():
+    # Every pool worker is a fresh interpreter whose __name__ is not
+    # "__main__".  The stdlib process bootstrap prints a worker's traceback to
+    # sys.stderr directly, so a windowed build without a stream would show a
+    # PyInstaller script-error box per worker.  Install the log sink before
+    # freeze_support()/unpickling and before the __main__ guard below.
+    crash.install_child_logging()
+
 try:
-    import os
     import multiprocessing
 
     multiprocessing.set_start_method('spawn', True)
@@ -42,7 +54,6 @@ try:
 
         from PySide6 import QtCore, QtWidgets, QtGui
 
-        import sys
         app = QtWidgets.QApplication(sys.argv)
         setting.apply_color_scheme(app)
         style = QtWidgets.QStyleFactory.create('Fusion')
@@ -74,12 +85,5 @@ try:
                 routine.peak_shape(MainWin)
         sys.exit(app.exec())
 
-except Exception as e:
-    import traceback
-    import datetime
-    from paths import LOG_PATH
-    with open(LOG_PATH, 'a') as f:
-        f.writelines([
-            datetime.datetime.now().isoformat(),
-            traceback.format_exc()])
-    traceback.print_exc()
+except Exception:
+    sys.exit(crash.handle_main_exception(*sys.exc_info()))
