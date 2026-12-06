@@ -27,10 +27,25 @@ from collections.abc import Iterator
 
 ERROR_COMMITMENT_LIMIT = 1455
 
+# The only worker exit code that proves a memory shortage.  Every other native
+# crash code (0xE0434352, 0xC0000409, 0xC0000135, ...) identifies a failure but
+# not its cause, so it must not be blamed on memory.
+STATUS_NO_MEMORY = 0xC0000017
+
 
 def format_exit_code(code: int) -> str:
     """Show a Windows process exit code as unsigned hex (e.g. ``0xC0000017``)."""
     return f"0x{code & 0xFFFFFFFF:08X}"
+
+
+def exit_code_is_memory(code: int) -> bool:
+    """Whether one exit code proves the worker ran out of memory.
+
+    Explicit policy: only ``STATUS_NO_MEMORY`` counts.  Any code is compared
+    in its unsigned 32-bit form, so the signed ``-1073741801`` maps to
+    ``0xC0000017`` too; ``-15`` (the pool's own terminate) does not.
+    """
+    return (code & 0xFFFFFFFF) == STATUS_NO_MEMORY
 
 
 class WorkerFailure(Exception):
@@ -101,3 +116,14 @@ def is_memory_shortage(exc: BaseException) -> bool:
         if isinstance(current, MemoryError) or _is_commitment_limit(current):
             return True
     return False
+
+
+def worker_failure_is_memory(failure: WorkerFailure) -> bool:
+    """Whether a ``WorkerFailure``'s exit code proves a memory shortage.
+
+    A failure may carry several codes (workers that died together); one
+    ``STATUS_NO_MEMORY`` is enough, because it is positive evidence.  Codes
+    such as ``0xE0434352`` or ``0xC0000409`` prove only that the worker
+    crashed, so they stay unproven.
+    """
+    return any(exit_code_is_memory(code) for code in failure.exitcodes)

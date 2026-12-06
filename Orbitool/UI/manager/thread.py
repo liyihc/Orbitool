@@ -12,7 +12,7 @@ from PySide6 import QtCore
 
 from ... import setting
 from ...errors import WorkerFailure, format_exit_code
-from ...utils.memory import format_gb, snapshot
+from ...utils.memory import format_gb, set_worker_baseline, snapshot
 from ...worker import init_process, probe, process_item
 from ..utils import sleep
 from . import manager
@@ -266,6 +266,11 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
                 return
             if answered is None:  # the user aborted during the probe wait
                 return abort()
+
+            # The probe's own working set is the session's per-worker baseline;
+            # the failure dialog multiplies it by the configured worker count.
+            if isinstance(answered, tuple) and len(answered) >= 3:
+                set_worker_baseline(answered[2])
 
             # A worker replaced during the probe must not fail the run at once,
             # so the mid-run watch starts from a fresh snapshot.

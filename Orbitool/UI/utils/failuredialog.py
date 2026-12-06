@@ -16,7 +16,8 @@ from PySide6.QtWidgets import QMessageBox
 import paths
 
 from ...errors import WorkerFailure, format_exit_code
-from ...utils.memory import MemorySnapshot, format_snapshot
+from ...utils.memory import (HeadroomComparison, MemorySnapshot, format_gb,
+                             format_snapshot)
 
 MEMORY_CAPTION = "Short of memory"
 WORKER_FAILURE_CAPTION = "Parallel processing failed"
@@ -36,26 +37,76 @@ def memory_warning_text(state: MemorySnapshot | None = None) -> str:
     )
 
 
-def worker_failure_text(failure: WorkerFailure) -> str:
-    """Name the worker failure and its exit code without claiming a cause."""
+def _worker_outcome_text(failure: WorkerFailure) -> str:
+    if failure.startup:
+        return (
+            "A worker process failed during start-up, before any item was"
+            " processed.\n\nThe task was stopped.")
+    return (
+        "A worker process failed in the middle of the run, so one item"
+        " could not finish.\n\nThe task was stopped and its partial results"
+        " were discarded.")
+
+
+def _exit_code_text(failure: WorkerFailure) -> str:
     codes = ", ".join(
         format_exit_code(code) for code in failure.exitcodes) or "unknown"
-    if failure.startup:
-        happened = (
-            "A worker process failed during start-up, before any item was"
-            " processed.")
-        outcome = "The task was stopped."
-    else:
-        happened = (
-            "A worker process failed in the middle of the run, so one item"
-            " could not finish.")
-        outcome = (
-            "The task was stopped and its partial results were discarded.")
+    return f"Exit code: {codes}"
+
+
+def _pressure_text(failure: WorkerFailure,
+                   pressure: HeadroomComparison) -> str:
+    """Measured headroom against the estimated need, without a cause claim."""
+    headrooms = []
+    if pressure.start_headroom is not None:
+        headrooms.append(f"{format_gb(pressure.start_headroom)} at pool start")
+    if pressure.failure_headroom is not None:
+        headrooms.append(f"{format_gb(pressure.failure_headroom)} at failure")
+    count = (
+        f"{failure.worker_count}"
+        if failure.worker_count is not None else "the configured number of")
     return (
-        f"{happened}\n\n{outcome}\n\nExit code: {codes}\n\n"
+        "Orbitool cannot prove this failure was caused by memory, but the"
+        f" system's free commit memory was lower than the estimated need of"
+        f" {count} worker processes.\n\n"
+        f"Free commit memory: {' and '.join(headrooms)}.\n"
+        f"Estimated need: {format_gb(pressure.need)}.\n\n"
+        "Close other programs to free memory, lower \"use cpu cores\" on the"
+        " Settings → General tab, and retry the task. Fewer CPU cores means"
+        " fewer parallel worker processes, so each run needs less memory.")
+
+
+def worker_failure_text(failure: WorkerFailure,
+                        pressure: HeadroomComparison | None = None) -> str:
+    """Name the worker failure and its exit code without claiming a cause.
+
+    When the measured commit headroom is below the expected need, the body
+    adds both numbers and the concurrency advice, but still says explicitly
+    that the cause is unproven.  At or above the need it keeps the plain
+    unproven-cause wording.
+    """
+    parts = [_worker_outcome_text(failure), _exit_code_text(failure)]
+    if pressure is not None and pressure.below_need:
+        parts.append(_pressure_text(failure, pressure))
+    parts.append(
         "Details were written to log.txt next to Orbitool.exe. Use Open log"
-        " folder to find it and attach it to a support request."
-    )
+        " folder to find it and attach it to a support request.")
+    return "\n\n".join(parts)
+
+
+def memory_worker_failure_text(failure: WorkerFailure,
+                               state: MemorySnapshot | None = None) -> str:
+    """The memory warning body for a worker that proved a memory shortage.
+
+    Reuses the memory-shortage wording (remedy, numbers, log hint) while
+    keeping the worker outcome, the discarded-results note and the exit code
+    that proved the cause.
+    """
+    return "\n\n".join([
+        _worker_outcome_text(failure),
+        _exit_code_text(failure),
+        memory_warning_text(state),
+    ])
 
 
 def open_log_folder(log_path=None, root_path=None) -> None:

@@ -18,6 +18,13 @@ from dataclasses import dataclass
 from typing import Optional
 
 GIB = 1024 ** 3
+MEGABYTE = 1024 ** 2
+
+# A fresh worker's own import footprint before it has answered the readiness
+# probe.  256 MB is deliberately small: the probe normally supplies a measured
+# baseline, and this value only keeps the pressure estimate possible when that
+# baseline is missing (for example a worker died before answering).
+WORKER_BASELINE_FALLBACK = 256 * MEGABYTE
 
 
 @dataclass(frozen=True)
@@ -27,6 +34,48 @@ class MemorySnapshot:
     commit_limit: int
     ram_total: int
     ram_available: int
+
+
+# Session cache of the most recent readiness-probe working set.  It lives in
+# this module because both the parent (at pool start) and the failure dialog
+# read it; ``reset_worker_baseline`` makes the global state testable.
+_worker_baseline: Optional[int] = None
+
+
+def get_worker_baseline() -> Optional[int]:
+    """The cached per-worker working set, or ``None`` before any probe."""
+    return _worker_baseline
+
+
+def set_worker_baseline(working_set: Optional[int]) -> None:
+    """Cache a probe's working set for this session.
+
+    A missing or non-positive reading leaves the cache untouched, so
+    ``estimated_need`` falls back only when no usable baseline exists.
+    """
+    global _worker_baseline
+    if working_set is not None and working_set > 0:
+        _worker_baseline = int(working_set)
+
+
+def reset_worker_baseline() -> None:
+    """Forget the cached baseline (tests, and a clean session)."""
+    global _worker_baseline
+    _worker_baseline = None
+
+
+def estimated_need(worker_count: Optional[int]) -> int:
+    """Bytes the configured worker processes are estimated to need.
+
+    The configured count times the cached probe working set, or times
+    ``WORKER_BASELINE_FALLBACK`` when no probe has reported one yet.  Never
+    used to block or pre-empt a task; only to interpret a failure.
+    """
+    per_worker = (
+        _worker_baseline
+        if _worker_baseline is not None else WORKER_BASELINE_FALLBACK)
+    count = 1 if worker_count is None else max(int(worker_count), 0)
+    return count * per_worker
 
 
 class _ProcessMemoryCounters(ctypes.Structure):
@@ -186,3 +235,56 @@ def format_snapshot(state: Optional[MemorySnapshot]) -> str:
         f"RAM available {format_gb(state.ram_available)}"
         f" of {format_gb(state.ram_total)}."
     )
+
+
+@dataclass(frozen=True)
+class HeadroomComparison:
+    """The expected worker need against the commit headroom observed.
+
+    ``constrained_headroom`` is the smaller of the available measurements, so
+    a pool that started with room but failed under pressure is still reported
+    as constrained.  A missing measurement is skipped; no measurement at all
+    means there is no evidence to report (``below_need`` is ``False``).
+    """
+    need: int
+    start_headroom: Optional[int]
+    failure_headroom: Optional[int]
+
+    @property
+    def constrained_headroom(self) -> Optional[int]:
+        values = [
+            value for value in (self.start_headroom, self.failure_headroom)
+            if value is not None]
+        return min(values) if values else None
+
+    @property
+    def below_need(self) -> bool:
+        headroom = self.constrained_headroom
+        return headroom is not None and headroom < self.need
+
+
+def commit_headroom(state: Optional[MemorySnapshot]) -> Optional[int]:
+    """Bytes of commit still available, or ``None`` when unreadable."""
+    if state is None:
+        return None
+    return max(state.commit_limit - state.commit_total, 0)
+
+
+def compare_headroom(need: int,
+                     snapshot_start: Optional[MemorySnapshot] = None,
+                     snapshot_failure: Optional[MemorySnapshot] = None,
+                     ) -> HeadroomComparison:
+    """Compare the expected need with the headroom at start and failure."""
+    return HeadroomComparison(
+        need=need,
+        start_headroom=commit_headroom(snapshot_start),
+        failure_headroom=commit_headroom(snapshot_failure),
+    )
+
+
+def headroom_below(need: int,
+                   snapshot_start: Optional[MemorySnapshot] = None,
+                   snapshot_failure: Optional[MemorySnapshot] = None) -> bool:
+    """Whether the more constrained observed headroom is below ``need``."""
+    return compare_headroom(
+        need, snapshot_start, snapshot_failure).below_need

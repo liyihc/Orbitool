@@ -17,3 +17,8 @@ def slow_probe(*args):
     """A readiness probe that never answers within the test's timeout."""
     time.sleep(10)
     return None
+
+
+def measured_probe(working_set):
+    """A readiness probe that answers with a known working set."""
+    return os.getpid(), None, working_set

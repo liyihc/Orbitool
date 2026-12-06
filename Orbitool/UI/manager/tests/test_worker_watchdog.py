@@ -6,6 +6,7 @@ watchdog can end the run.  There is no autouse synchronous-mode fixture here;
 each real-pool test sets and restores the multiprocessing settings itself.
 """
 
+import functools
 import importlib
 import logging
 import multiprocessing
@@ -18,6 +19,7 @@ from PySide6 import QtCore, QtWidgets
 from Orbitool import setting
 from Orbitool import worker
 from Orbitool.errors import WorkerFailure, format_exit_code
+from Orbitool.utils import memory
 from ..manager import Manager
 from ..task import background, ui_task
 from ..thread import EXCEPTION, MultiProcess
@@ -244,6 +246,30 @@ def test_worker_death_through_a_task_releases_busy_and_rolls_back_once(
         setting.debug.thread_block_gui = old_block
 
 
+def test_successful_probe_caches_its_working_set_for_the_session(monkeypatch):
+    from . import watchdog_helpers
+
+    known = 123 * 1024 ** 2
+    monkeypatch.setattr(
+        thread_module, "probe",
+        functools.partial(watchdog_helpers.measured_probe, known))
+    old_mp = setting.debug.NO_MULTIPROCESS
+    old_cores = setting.general.multi_cores
+    setting.debug.NO_MULTIPROCESS = False
+    setting.general.multi_cores = 1
+    memory.reset_worker_baseline()
+    try:
+        pp = abrupt_death_p({"exit_code": 3})
+        pp.start()
+        assert pp.wait(60000), "the run hung"
+
+        assert memory.get_worker_baseline() == known
+    finally:
+        memory.reset_worker_baseline()
+        setting.debug.NO_MULTIPROCESS = old_mp
+        setting.general.multi_cores = old_cores
+
+
 def test_format_exit_code_is_unsigned_hex():
     assert format_exit_code(0xC0000017) == "0xC0000017"
     assert format_exit_code(-1073741819) == "0xC0000005"
@@ -255,14 +281,20 @@ def test_startup_worker_failure_shows_one_warning_without_blaming_memory(
     monkeypatch.setattr(setting.debug, "NO_MULTIPROCESS", True)
     warnings = []
     shown = []
+    memory_warnings = []
     monkeypatch.setattr(
         task_module, "showWorkerFailure",
         lambda *args: warnings.append(args))
     monkeypatch.setattr(
+        task_module, "showMemoryWarning",
+        lambda *args: memory_warnings.append(args))
+    monkeypatch.setattr(
         task_module, "showInfo",
         lambda *args: shown.append(args))
+    # A non-memory code proves only that the worker crashed; 0xC0000017 has its
+    # own memory-caption test in test_failure_classification.py.
     failure = WorkerFailure(
-        startup=True, exitcodes=(0xC0000017,), worker_count=2)
+        startup=True, exitcodes=(0xC0000409,), worker_count=2)
     widget = _Widget()
 
     @ui_task
@@ -272,11 +304,12 @@ def test_startup_worker_failure_shows_one_warning_without_blaming_memory(
     task.func(widget)
 
     assert shown == []
+    assert memory_warnings == []
     assert len(warnings) == 1
     body, caption = warnings[0]
     assert caption == "Parallel processing failed"
     assert "start" in body.lower()
-    assert "0xC0000017" in body
+    assert "0xC0000409" in body
     assert "use cpu cores" not in body
     assert "short of memory" not in body.lower()
     assert not widget.manager.busy
