@@ -13,10 +13,14 @@ works on.
 - ![Drag and drop a folder](img/dragdrop-folder.gif)
 - Choose the **polarity** (positive or negative) of your spectra.
 - **Remove selected** (`Del`) drops the selected files from the table.
-- A `.RAW` with no mass-spectrometer data cannot be read; it is left out of the
-  import — the rest of the batch or folder is still imported — and listed
-  afterwards in an **Unreadable .RAW files** dialog (it also appears in
-  `log.txt`).
+- Any `.RAW` that cannot be imported is left out on its own: a file that holds
+  no mass-spectrometer data, one the reader cannot open (not a real `.RAW`, or
+  truncated) or whose header it cannot read, and one whose scan-time window
+  conflicts with a file already in the table. The rest of the batch or folder is
+  still imported, and the files left out are listed once afterwards in a
+  **Skipped .RAW files** dialog with a reason for each (they also appear in
+  `log.txt`). A skipped file is not part of the workspace at all — nothing later
+  tries to read it.
 
 ## Filter and pick
 

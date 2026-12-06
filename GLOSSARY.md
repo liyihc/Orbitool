@@ -30,6 +30,14 @@ The relative m/z window in which two rows are considered the same mass;
 entered in ppm. Governs Add, Import, Merge and Compare alike.
 _Avoid_: precision, resolution
 
+## Files
+
+**Skipped .RAW file**:
+A `.RAW` an import left out entirely: the reader could not open it, read its
+header, or use its MS instrument, or its scan-time window conflicts with a file
+already in the list. It never joins the workspace, so no later step reads it.
+_Avoid_: unreadable file (only one of the reasons), failed file
+
 ## Spectra
 
 **Spectrum** (Spectra List):

@@ -1,13 +1,13 @@
 from datetime import datetime, timedelta
 from enum import Enum
 from pathlib import Path as FilePath
-import random
 from typing import Dict, Iterable, List, Optional, Tuple, TypedDict, Union
 
 import numpy as np
 
 from Orbitool.base import BaseRowStructure, BaseDatasetStructure, BaseStructure, JSONObject
-from Orbitool.utils.readers import (DamagedScansByFile, ThermoFile,
+from Orbitool.utils.readers import (DamagedScansByFile, SpectrumFilter,
+                                    SkippedRawFileError, ThermoFile, reading,
                                     spectrum_filter)
 
 from ..spectrum import spectrum
@@ -18,6 +18,10 @@ from .part_file import (generate_periods, generate_num_periods,
 class PATH_TYPE(str, Enum):
     THERMO = "Thermo"
     HDF5 = "HDF5"
+
+
+class CrossedScanTimeError(SkippedRawFileError):
+    """A `.RAW` whose scan-time window contains one already in the list."""
 
 
 class Path(BaseRowStructure):
@@ -35,23 +39,22 @@ class Path(BaseRowStructure):
         assert False
 
     @classmethod
-    def fromThermoFile(cls, filepath, other_paths: Iterable["Path"]):
+    def fromThermoFile(cls, filepath) -> Tuple["Path", List[SpectrumFilter]]:
+        """Read header and filters, then release the reader."""
         handler = ThermoFile(filepath)
-        stem = FilePath(filepath).stem
-        # key = stem
-        # other_keys = set(p.key for p in other_paths)
-        # while True:
-        #     if key not in other_keys:
-        #         break
-        #     key = f"{stem}-{random.randbytes(4).hex()}"
-        return cls(
-            path=f"{PATH_TYPE.THERMO.value}:{filepath}",
-            # key=key,
-            createDatetime=handler.creationDatetime,
-            startDatetime=handler.startDatetime,
-            endDatetime=handler.endDatetime,
-            scanNum=handler.totalScanNum
-        )
+        try:
+            with reading("the reader cannot list the file's scan filters",
+                         ValueError, TypeError):
+                filters = handler.getUniqueFilters()
+            return cls(
+                path=f"{PATH_TYPE.THERMO.value}:{filepath}",
+                createDatetime=handler.creationDatetime,
+                startDatetime=handler.startDatetime,
+                endDatetime=handler.endDatetime,
+                scanNum=handler.totalScanNum
+            ), filters
+        finally:
+            handler.close()
 
     def get_show_name(self):
         typ, path = self.path.split(":", 1)
@@ -83,17 +86,18 @@ class PathList(BaseDatasetStructure):
                 end = f.endDatetime
         return start, end
 
-    def addThermoFile(self, filepath):
-        path = Path.fromThermoFile(filepath, self.paths)
+    def addThermoFile(self, filepath) -> Tuple[Path, List[SpectrumFilter]]:
+        """Read a `.RAW` completely, then append it with its distinct filters."""
+        path, filters = Path.fromThermoFile(filepath)
 
         crossed, crossed_file = self._crossed(
             path.startDatetime, path.endDatetime)
         if crossed:
-            raise ValueError(
+            raise CrossedScanTimeError(
                 f'file "{filepath}" and "{crossed_file}" have crossed scan time')
 
         self.paths.append(path)
-        return path
+        return path, filters
 
     def _addPath(self, p: Path):
         self.paths.append(p)

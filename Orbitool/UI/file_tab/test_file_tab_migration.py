@@ -64,11 +64,8 @@ def _remove_refresh_spy(state):
     del state.helper.show_filter
 
 
-def _stub_unreadable_import(monkeypatch, recorded):
-    """Make `PathList.addThermoFile` reject files named `bad*` with the reader's
-    `NoMassSpectrometerError`, and capture the FileUiPy report instead of showing
-    it (which would block, since the harness only patches the framework's own
-    `showInfo`). `recorded` collects each `(content, cap)`."""
+def _stub_failing_import(monkeypatch, recorded, error=None):
+    """Reject `bad*` files with `error`; the report is captured, not shown."""
     from Orbitool.models.file.file import PathList
     from Orbitool.utils.readers import NoMassSpectrometerError
     from . import FileUiPy as FileUiPy_module
@@ -76,19 +73,13 @@ def _stub_unreadable_import(monkeypatch, recorded):
     monkeypatch.setattr(
         FileUiPy_module, "showInfo",
         lambda content, cap=None: recorded.append((content, cap)))
-
-    class _Handler:
-        def getUniqueFilters(self):
-            return []
-
-    class _StubPath:
-        def getFileHandler(self):
-            return _Handler()
+    if error is None:
+        error = NoMassSpectrometerError("no MS instrument data")
 
     def fake_add(self, filepath):
         if os.path.basename(filepath).lower().startswith("bad"):
-            raise NoMassSpectrometerError("no MS instrument data")
-        return _StubPath()
+            raise error
+        return None, []
 
     monkeypatch.setattr(PathList, "addThermoFile", fake_add)
 
@@ -127,7 +118,7 @@ def test_addThermoFile_skips_unreadable_and_reports(env, monkeypatch):
     # raises NoMassSpectrometerError, the file is skipped, and the batch reports
     # it once instead of aborting.
     recorded = []
-    _stub_unreadable_import(monkeypatch, recorded)
+    _stub_failing_import(monkeypatch, recorded)
 
     uitest.input(["good.raw", "bad.raw"])
     env.filetab.ui.addFilePushButton.click()
@@ -136,13 +127,36 @@ def test_addThermoFile_skips_unreadable_and_reports(env, monkeypatch):
     assert len(recorded) == 1
     content, cap = recorded[0]
     assert "bad.raw" in content and "good.raw" not in content
-    assert cap == "Unreadable .RAW files"
+    assert cap == "Skipped .RAW files"
     assert not env.manager.busy
+
+
+def test_addThermoFile_aborts_on_unexpected_error(env, monkeypatch):
+    # A defect of ours stops the import; it is not one more skipped file.
+    recorded = []
+    _stub_failing_import(monkeypatch, recorded, RuntimeError("boom"))
+
+    uitest.input(["good.raw", "bad.raw"])
+    env.filetab.ui.addFilePushButton.click()
+
+    assert recorded == []
+    assert env.dialogs == [("boom",)]
+    assert not env.manager.busy
+
+
+def test_importRawFiles_reraises_unexpected_errors(env, monkeypatch):
+    # A MemoryError says the batch is in trouble, so it must not become a skip.
+    recorded = []
+    _stub_failing_import(monkeypatch, recorded, MemoryError())
+
+    with pytest.raises(MemoryError):
+        env.filetab._importRawFiles(["good.raw", "bad.raw"])
+    assert recorded == []
 
 
 def test_addFolder_skips_unreadable_and_reports(env, monkeypatch, tmp_path):
     recorded = []
-    _stub_unreadable_import(monkeypatch, recorded)
+    _stub_failing_import(monkeypatch, recorded)
 
     (tmp_path / "good.RAW").write_text("x")
     (tmp_path / "bad.RAW").write_text("x")
@@ -153,13 +167,36 @@ def test_addFolder_skips_unreadable_and_reports(env, monkeypatch, tmp_path):
     assert len(recorded) == 1
     content, cap = recorded[0]
     assert "bad.RAW" in content and "good.RAW" not in content
-    assert cap == "Unreadable .RAW files"
+    assert cap == "Skipped .RAW files"
+    assert not env.manager.busy
+
+
+def test_addFolder_skips_crossed_time_and_reports(env, monkeypatch, tmp_path):
+    # A model verdict on one file, skipped like a reader failure.
+    from Orbitool.models.file import CrossedScanTimeError
+
+    recorded = []
+    _stub_failing_import(
+        monkeypatch, recorded,
+        CrossedScanTimeError(
+            'file "bad.RAW" and "other.RAW" have crossed scan time'))
+
+    (tmp_path / "good.RAW").write_text("x")
+    (tmp_path / "bad.RAW").write_text("x")
+    uitest.input((True, str(tmp_path)))
+    env.filetab.ui.addFolderPushButton.click()
+
+    assert env.dialogs == []
+    assert len(recorded) == 1
+    content, cap = recorded[0]
+    assert "bad.RAW" in content and "crossed scan time" in content
+    assert cap == "Skipped .RAW files"
     assert not env.manager.busy
 
 
 def test_tableDropEvent_skips_unreadable_and_reports(env, monkeypatch, tmp_path):
     recorded = []
-    _stub_unreadable_import(monkeypatch, recorded)
+    _stub_failing_import(monkeypatch, recorded)
 
     dragged = [tmp_path / "good.raw", tmp_path / "bad.raw"]
 
@@ -178,7 +215,7 @@ def test_tableDropEvent_skips_unreadable_and_reports(env, monkeypatch, tmp_path)
     assert len(recorded) == 1
     content, cap = recorded[0]
     assert "bad.raw" in content and "good.raw" not in content
-    assert cap == "Unreadable .RAW files"
+    assert cap == "Skipped .RAW files"
     assert not env.manager.busy
 
 

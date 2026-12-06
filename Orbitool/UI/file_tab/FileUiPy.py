@@ -7,7 +7,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from Orbitool import logger, utils
 from Orbitool.models.file import FileSpectrumInfo, Path, PathList
 from Orbitool.UI.utils.utils import TableUtils
-from Orbitool.utils.readers import NoMassSpectrometerError
+from Orbitool.utils.readers import SkippedRawFileError
 
 from .. import utils as UiUtils
 from ..manager import Manager, Thread, ui_task, background, progress
@@ -17,6 +17,12 @@ from .table_filter_helper import TableFilterHelper
 from .utils import str2timedelta
 
 TAG = "FileUiPy"
+
+
+def _reason(e: BaseException) -> str:
+    """One line for the dialog; the log keeps the traceback."""
+    reason = " ".join(str(e).split())
+    return reason or type(e).__name__
 
 
 class Widget(QtWidgets.QWidget):
@@ -84,35 +90,34 @@ class Widget(QtWidgets.QWidget):
             self.filter_helper.show_filter()
 
     def _importRawFiles(self, filepaths: Iterable[str]) -> List[Tuple[str, str]]:
-        """Import each readable file, collecting the rest instead of aborting.
-
-        One unusable `.RAW` -- e.g. a file with no MS data -- must not sink a
-        whole batch or folder, so the files that could not be read are returned
-        with their reason for the caller to report once the import is over.
-        """
+        """Import file by file, skipping only `SkippedRawFileError`."""
         pathlist = self.pathlist
         info = self.info
         skipped: List[Tuple[str, str]] = []
         for filepath in filepaths:
             try:
-                path = pathlist.addThermoFile(filepath)
-                for f in path.getFileHandler().getUniqueFilters():
-                    info.add_filter(f)
-            except NoMassSpectrometerError as e:
-                skipped.append((filepath, str(e)))
-                logger.w(TAG, f"skipping unreadable .RAW {filepath}: {e}")
+                _, filters = pathlist.addThermoFile(filepath)
+            except SkippedRawFileError as e:
+                skipped.append((filepath, _reason(e)))
+                logger.w(TAG,
+                         f"_importRawFiles() skipped={filepath} "
+                         f"reason={_reason(e)}",
+                         exc_info=e)
+                continue
+            for f in filters:
+                info.add_filter(f)
         pathlist.sort()
         self.filter_helper.refresh_filter_polarity()
         return skipped
 
     def _reportSkippedFiles(self, skipped: List[Tuple[str, str]]):
-        """Show one dialog for the files an import could not read, if any."""
+        """Show one dialog for the files an import left out, if any."""
         if not skipped:
             return
         lines = "\n".join(f"- {os.path.basename(filepath)}: {reason}"
                           for filepath, reason in skipped)
-        showInfo("These .RAW files could not be read and were left out of the "
-                 "import:\n\n" + lines, "Unreadable .RAW files")
+        showInfo("These .RAW files were left out of the import:\n\n" + lines,
+                 "Skipped .RAW files")
 
     @ui_task
     async def edit_period(self):

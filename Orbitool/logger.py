@@ -45,17 +45,17 @@ class _Logger:
         """
         self.logger.info(self._flog(TAG, content))
 
-    def w(self, TAG: str, content: str):
+    def w(self, TAG: str, content: str, exc_info=None):
         """
         30
         """
-        self.logger.warning(self._flog(TAG, content))
+        self.logger.warning(self._flog(TAG, content), exc_info=exc_info)
 
-    def error(self, TAG: str, content: str):
+    def error(self, TAG: str, content: str, exc_info=None):
         """
         40
         """
-        self.logger.error(self._flog(TAG, content))
+        self.logger.error(self._flog(TAG, content), exc_info=exc_info)
 
     def exception(self, TAG: str, content: str):
         """

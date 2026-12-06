@@ -2,8 +2,10 @@
 # Reading Thermo .RAW depends on pythonnet plus the ThermoFisher DLLs tracked next to
 # this file, so it only works on Windows with a .NET runtime installed.
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from functools import cached_property
+from math import nan
 from typing import Any, Counter, Dict, List, Optional, Tuple
 import os
 
@@ -35,7 +37,7 @@ clr.AddReference(os.path.join(
 clr.AddReference('System.Collections')
 
 from System.Collections.Generic import List as CSharpList
-from System import Int32
+from System import Int32, Exception as DotNetException
 
 from ThermoFisher.CommonCore.RawFileReader import RawFileReaderAdapter
 from ThermoFisher.CommonCore.MassPrecisionEstimator import PrecisionEstimate
@@ -68,49 +70,84 @@ def groupScansByReason(scans: Dict[int, str]) -> Dict[str, List[int]]:
     return grouped
 
 
-class NoMassSpectrometerError(Exception):
-    """A .RAW holds no mass-spectrometer data, so it yields no spectrum.
+class SkippedRawFileError(Exception):
+    """A `.RAW` an import leaves out: the failure is that file's, not the batch's."""
 
-    Some files carry only other devices (e.g. UV/PDA) or otherwise lack the MS
-    instrument that `SelectInstrument(Device.MS, 1)` asks for; the .NET reader
-    then throws `ArgumentOutOfRangeException: Instrument index not available`.
-    Raised here so an import can leave such a file out instead of failing.
-    """
+
+class UnreadableRawFileError(SkippedRawFileError):
+    """A `.RAW` the reader cannot use; the .NET detail stays in `__cause__`."""
+
+
+class NoMassSpectrometerError(UnreadableRawFileError):
+    """A `.RAW` holds no mass-spectrometer data, so it yields no spectrum."""
+
+
+@contextmanager
+def reading(message: str, *extra):
+    """Turn a reader failure into a skip; anything else passes through."""
+    failures = (DotNetException, *extra)
+    try:
+        yield
+    except SkippedRawFileError:
+        raise
+    except failures as e:
+        raise UnreadableRawFileError(message) from e
 
 
 def initRawFile(path):
-    rawfile = RawFileReaderAdapter.FileFactory(str(path))
-    if rawfile.GetInstrumentCountOfType(Device.MS) < 1:
+    with reading("the reader cannot open the file"):
+        rawfile = RawFileReaderAdapter.FileFactory(str(path))
+    # An unparseable file still comes back as a reader, with IsOpen False.
+    if rawfile is None or not rawfile.IsOpen:
+        if rawfile is not None:
+            rawfile.Dispose()
+        raise UnreadableRawFileError(
+            "the reader cannot open the file (not a .RAW, or incomplete)")
+    try:
+        with reading("the reader cannot use the file's MS instrument"):
+            if rawfile.GetInstrumentCountOfType(Device.MS) < 1:
+                raise NoMassSpectrometerError("no MS instrument data")
+            rawfile.SelectInstrument(Device.MS, 1)
+            rawfile.IncludeReferenceAndExceptionData = True
+    except BaseException:
         rawfile.Dispose()
-        raise NoMassSpectrometerError("no MS instrument data")
-    rawfile.SelectInstrument(Device.MS, 1)
-    rawfile.IncludeReferenceAndExceptionData = True
+        raise
     return rawfile
 
 
 class File:
     def __init__(self, fullname):
-        assert os.path.exists(fullname), f"File not exists: {fullname}"
+        if not os.path.exists(fullname):
+            raise UnreadableRawFileError("the file does not exist")
         self.path = fullname
         self.name = os.path.split(fullname)[1]
         self.rawfile = initRawFile(fullname)
 
-        # time doesn't contain time zone info
-        time = self.rawfile.FileHeader.CreationDate
-        self.creationDatetime = datetime(year=time.Year, month=time.Month, day=time.Day, hour=time.Hour,
-                                         minute=time.Minute, second=time.Second, microsecond=time.Millisecond * 1000)
-        self.startTimedelta = timedelta(
-            minutes=self.rawfile.RunHeader.StartTime)
-        self.endTimedelta = timedelta(
-            minutes=self.rawfile.RunHeader.EndTime)
-        self.firstRawScanNum = self.rawfile.RunHeader.FirstSpectrum
-        self.lastRawScanNum = self.rawfile.RunHeader.LastSpectrum
-        """
-        include last scan num
-        """
-        extra_info = self.rawfile.GetTrailerExtraInformation(1)
-        extra_info_dict = dict(zip(extra_info.Labels, extra_info.Values))
-        self.massResolution = float(extra_info_dict.get("FT Resolution:"))
+        # A damaged header can break even after the reader opened; drop the reader then.
+        try:
+            with reading("the reader cannot read the file's header",
+                         ValueError, TypeError, OverflowError):
+                # time doesn't contain time zone info
+                time = self.rawfile.FileHeader.CreationDate
+                self.creationDatetime = datetime(year=time.Year, month=time.Month, day=time.Day, hour=time.Hour,
+                                                 minute=time.Minute, second=time.Second, microsecond=time.Millisecond * 1000)
+                self.startTimedelta = timedelta(
+                    minutes=self.rawfile.RunHeader.StartTime)
+                self.endTimedelta = timedelta(
+                    minutes=self.rawfile.RunHeader.EndTime)
+                self.firstRawScanNum = self.rawfile.RunHeader.FirstSpectrum
+                self.lastRawScanNum = self.rawfile.RunHeader.LastSpectrum
+                """
+                include last scan num
+                """
+                extra_info = self.rawfile.GetTrailerExtraInformation(1)
+                extra_info_dict = dict(zip(extra_info.Labels, extra_info.Values))
+                # Missing in some acquisitions; only a diagnostic reads it.
+                resolution = extra_info_dict.get("FT Resolution:")
+                self.massResolution = float(resolution) if resolution is not None else nan
+        except BaseException:
+            self.close()
+            raise
 
     @cached_property
     def startDatetime(self):

@@ -48,7 +48,8 @@ One shape for every record, user action or internal step alike:
 `TAG` is the emitting file's stem or the owning class. `content` is the function
 name plus the key values at that point — the parameters that matter or the
 result. Don't dump long data; log a count. Exceptions keep their traceback
-(`logger.error(msg, exc_info=e)`).
+(`logger.error(msg, exc_info=e)`; `w` takes the same keyword, for a failure the
+caller handled).
 
 ## Worker lifecycle
 
