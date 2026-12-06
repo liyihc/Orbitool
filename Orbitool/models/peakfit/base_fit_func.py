@@ -51,3 +51,7 @@ class BaseFunc(BaseStructure):
 
     def get_peak_sum(self, peaks: List[Peak], target: Literal["peak_intensity", "area"] = "peak_intensity") -> float:
         return sum(sum(getattr(p, target) for p in self.splitPeak(peak)) for peak in peaks)
+
+
+def splitPeakItem(peak: Peak, func: BaseFunc, **kwargs):
+    return func.splitPeak(peak)

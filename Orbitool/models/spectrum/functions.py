@@ -14,6 +14,17 @@ def removeZeroPositions(mz: np.ndarray, intensity: np.ndarray, min_intensity: fl
     return mz[position], intensity[position]
 
 
+def buildSpectrumItem(data, **kwargs):
+    from .spectrum import Spectrum
+
+    info, (mz, intensity) = data
+    mz, intensity = removeZeroPositions(mz, intensity)
+    spectrum = Spectrum(
+        mz=mz, intensity=intensity, path=info.path,
+        start_time=info.start_time, end_time=info.end_time)
+    return info, spectrum
+
+
 def splitPeaks(mz: np.ndarray, intensity: np.ndarray) -> List[Peak]:
     ranges = _splitPeaks(mz, intensity)
     return [Peak(mz=mz[r[0]:r[1]],intensity=intensity[r[0]:r[1]]) for r in ranges if r[0] < r[1]]

@@ -30,6 +30,14 @@ The relative m/z window in which two rows are considered the same mass;
 entered in ppm. Governs Add, Import, Merge and Compare alike.
 _Avoid_: precision, resolution
 
+## Processing
+
+**Worker process**:
+One OS process from the task's pool; it runs one item at a time. **use cpu
+cores** on **Settings → General** sets how many run in parallel. A worker
+process is not a thread.
+_Avoid_: worker thread, child process
+
 ## Formula
 
 **Isotope** (formula result):

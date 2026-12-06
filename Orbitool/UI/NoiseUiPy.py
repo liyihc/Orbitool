@@ -16,6 +16,7 @@ from Orbitool.models import spectrum as spectrum_func
 from Orbitool.models.file import FileSpectrumInfo
 from Orbitool.models.formula import Formula
 from Orbitool.models.spectrum import Spectrum
+from Orbitool.models.spectrum.functions import buildSpectrumItem
 from Orbitool.models.workspace import WorkSpace
 from Orbitool.utils import binary_search
 from Orbitool.utils.readers import thermo
@@ -695,14 +696,7 @@ class Widget(QtWidgets.QWidget):
 
 
 class ReadFromFile(MultiProcess):
-    @staticmethod
-    def func(data: Tuple[FileSpectrumInfo, Tuple[np.ndarray, np.ndarray, float]], **kwargs):
-        info, (mz, intensity) = data
-        mz, intensity = spectrum_func.removeZeroPositions(mz, intensity)
-        spectrum = Spectrum(
-            mz=mz, intensity=intensity, path=info.path,
-            start_time=info.start_time, end_time=info.end_time)
-        return info, spectrum
+    func = staticmethod(buildSpectrumItem)
 
     @staticmethod
     def read(file: WorkSpace, damaged: thermo.DamagedScansByFile, **kwargs) -> Generator:

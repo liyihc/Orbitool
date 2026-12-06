@@ -119,9 +119,7 @@ hand the constructed instance straight to `background`:
 
 ```python
 class Analyze(MultiProcess):
-    @staticmethod
-    def func(data):
-        return analyze_one(data)             # runs in the process pool, per item
+    func = staticmethod(analyze_one)          # model function, not this tab module
 
     @staticmethod
     def read(file, **kwargs):
@@ -151,6 +149,72 @@ The framework reports the subclass's `read`/`write` progress automatically; the
 step `msg` is the progress message. `progress.tqdm(...)` is only meaningful on
 the worker thread — a subclass's `func` runs in the process pool, so per-item
 progress there stays with the framework's automatic `read`/`write` reporting.
+
+#### Worker process boundary
+
+A pool worker is a fresh interpreter, and pickle resolves each callable it is
+handed by importing that callable's defining module there. **Every callable
+pickled to a pool worker — the pool initializer, the per-item wrapper, the
+readiness probe and each task's `func` — must live in a module whose transitive
+imports exclude `Orbitool.UI`, `PySide6`, `matplotlib` and pythonnet/`clr`.**
+
+The framework callables live in
+[`Orbitool/worker.py`](../../Orbitool/worker.py) (`init_process`,
+`process_item`, `probe`), the only home for them; the task machinery imports
+them from there ([`thread.py`](../../Orbitool/UI/manager/thread.py)) and never
+hands its own methods to the pool. A task subclass points `func` at a function
+in the model module that owns the operation — `func = staticmethod(analyze_one)`
+with `analyze_one` under `Orbitool/models/...` — never at a function defined in
+the tab's `*UiPy.py` module. `read`, `read_len`, `write` and `exception` stay on
+the task class: they run in the parent process and are never pickled.
+
+The reason is per-process import cost. The defining module of `func` is
+re-imported in *every* worker, and a tab module pulls in the UI package, Qt,
+matplotlib and — through the workspace/reader chain — pythonnet and the .NET
+runtime. That footprint is multiplied by the worker count exactly when memory is
+tight, which is how the 2026-12-04 incident died importing matplotlib under the
+Windows commit limit. Keeping worker callables UI-free keeps each worker small;
+the decision is recorded in ADR 20261206 (worker callables outside UI).
+
+The boundary is enforced by
+[`test_worker_boundary.py`](../../Orbitool/UI/manager/tests/test_worker_boundary.py).
+One parametrized test imports each item function's `__module__` and
+`Orbitool.worker` in a fresh interpreter and fails when `Orbitool.UI`,
+`PySide6`, `matplotlib`, `pythonnet` or `clr` appears in `sys.modules`; a
+companion scan of the production `*UiPy.py` modules imports every
+`MultiProcess` subclass and fails if its `func` is still defined under
+`Orbitool.UI`. A new task class is discovered by that scan automatically;
+test-only helper subclasses are excluded.
+
+#### Worker failure watchdog
+
+A pool worker is a fresh interpreter. It can die during import or with a native
+exit code before it raises anything Python can catch; `multiprocessing.Pool`
+then silently starts a replacement, and the item the dead worker was running
+never completes. Without a watchdog the task would sit at "processing" forever
+([`test_worker_watchdog.py`](../../Orbitool/UI/manager/tests/test_worker_watchdog.py)).
+
+- Right after `Pool(...)`, `_wait_for_probe` in
+  [`thread.py`](../../Orbitool/UI/manager/thread.py) submits the readiness probe
+  ([`probe`](../../Orbitool/worker.py)) with the task's item callable, so a
+  worker that cannot import the task's modules is detected before any item runs.
+  A death while the probe is unanswered (or a probe that never answers or
+  raises) is `WorkerFailure(startup=True)`; `PROBE_TIMEOUT` is the generous
+  ceiling for cold-disk/antivirus delays.
+- Any worker death while the pool is open is a crash even if the pool already
+  started a replacement — workers never exit on their own, because there is no
+  `maxtasksperchild`. After a clean start, `_run`'s watch reports
+  `WorkerFailure(startup=False)`.
+- A failure travels the normal result channel and stops the task; the existing
+  `exception(file)` hook discards partial results exactly once. A user abort
+  stays `RuntimeError("Aborted")` and is never reported as a worker failure.
+- `WorkerFailure` ([`Orbitool/errors.py`](../../Orbitool/errors.py)) carries
+  `startup`, the exit code(s) and the parent's memory snapshots at pool start
+  and at detection. `showWorkerFailure`
+  ([`failuredialog.py`](../../Orbitool/UI/utils/failuredialog.py)) names the
+  phase and the unsigned hex exit code; it does not claim a memory cause. The
+  parent and workers log their counters as described in
+  [logging.md](logging.md).
 
 ### `join`: pipeline relay
 
@@ -242,9 +306,13 @@ async def read_files(self):
 
 Anything you do not catch goes through the framework's uniform fallback, in
 order: **log with the original traceback** (`logger.error(str(e), exc_info=e)`
-on the `Orbitool` logger) → **one dialog** (`showInfo(str(e))`) → **busy release
-per mode** (default/`join` return their count, `light` releases nothing) →
-**the chain terminates**. Argument-binding failures and `background(42)`-style
+on the `Orbitool` logger) → **one dialog** → **busy release per mode**
+(default/`join` return their count, `light` releases nothing) → **the chain
+terminates**. A classified failure — a proven memory shortage or a dead worker
+process — shows the warning dialog from
+[`failuredialog.py`](../../Orbitool/UI/utils/failuredialog.py) (caption and
+body, with **Open log folder**); everything else keeps the information dialog
+`showInfo(str(e))`. Argument-binding failures and `background(42)`-style
 payload errors enter the same fallback.
 
 ## Abort semantics
