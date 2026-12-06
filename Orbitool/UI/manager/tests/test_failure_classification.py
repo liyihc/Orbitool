@@ -248,6 +248,23 @@ def test_status_no_memory_worker_failure_uses_the_memory_caption(
     assert not widget.manager.busy
 
 
+def test_worker_failure_with_memory_error_cause_uses_the_memory_caption(
+        gui_settings, show_info, memory_warning, worker_warning, system_memory):
+    failure = WorkerFailure(
+        startup=False, exitcodes=(3,), worker_count=1)
+    failure.__cause__ = MemoryError("Unable to allocate output buffer")
+
+    widget = _run_worker(lambda: _raise(failure))
+
+    assert show_info == []
+    assert worker_warning == []
+    assert len(memory_warning) == 1
+    body, caption = memory_warning[0]
+    assert caption == "Short of memory"
+    assert "0x00000003" in body
+    assert not widget.manager.busy
+
+
 def test_other_exit_code_with_low_headroom_adds_numbers_and_advice(
         gui_settings, show_info, memory_warning, worker_warning):
     memory.set_worker_baseline(200 * MB)  # 4 workers need 800 MB

@@ -194,21 +194,19 @@ then silently starts a replacement, and the item the dead worker was running
 never completes. Without a watchdog the task would sit at "processing" forever
 ([`test_worker_watchdog.py`](../../Orbitool/UI/manager/tests/test_worker_watchdog.py)).
 
-- Right after `Pool(...)`, `_run` snapshots the `Process` objects and submits the
-  readiness probe (`Orbitool/worker.py:probe`). It waits while those held
-  processes are alive and the probe is unanswered; `PROBE_TIMEOUT` in
-  [`thread.py`](../../Orbitool/UI/manager/thread.py) is the generous ceiling for
-  cold-disk/antivirus delays. Every snapshotted worker dead, a probe that never
-  answers, or a probe that raises produces `WorkerFailure(startup=True)` —
-  before any item ran.
-- After the probe answers, a fresh worker snapshot is watched from
-  `wait_to_ready`. Workers never exit on their own while the pool is open (there
-  is no `maxtasksperchild`), so any non-`None` exit code is a crash even if the
-  pool already started a replacement: `WorkerFailure(startup=False)`.
-- Both failures travel the normal result channel (`finished_emit`, first
-  notification wins). The task stops, the pool is terminated, the writing queue
-  is unblocked, and the existing `exception(file)` hook runs exactly once
-  because the abort flag is set — partial results are discarded. A user abort
+- Right after `Pool(...)`, `_wait_for_probe` in
+  [`thread.py`](../../Orbitool/UI/manager/thread.py) submits the readiness probe
+  ([`probe`](../../Orbitool/worker.py)) with the task's item callable, so a
+  worker that cannot import the task's modules is detected before any item runs.
+  A death while the probe is unanswered (or a probe that never answers or
+  raises) is `WorkerFailure(startup=True)`; `PROBE_TIMEOUT` is the generous
+  ceiling for cold-disk/antivirus delays.
+- Any worker death while the pool is open is a crash even if the pool already
+  started a replacement — workers never exit on their own, because there is no
+  `maxtasksperchild`. After a clean start, `_run`'s watch reports
+  `WorkerFailure(startup=False)`.
+- A failure travels the normal result channel and stops the task; the existing
+  `exception(file)` hook discards partial results exactly once. A user abort
   stays `RuntimeError("Aborted")` and is never reported as a worker failure.
 - `WorkerFailure` ([`Orbitool/errors.py`](../../Orbitool/errors.py)) carries
   `startup`, the exit code(s) and the parent's memory snapshots at pool start
@@ -308,9 +306,13 @@ async def read_files(self):
 
 Anything you do not catch goes through the framework's uniform fallback, in
 order: **log with the original traceback** (`logger.error(str(e), exc_info=e)`
-on the `Orbitool` logger) → **one dialog** (`showInfo(str(e))`) → **busy release
-per mode** (default/`join` return their count, `light` releases nothing) →
-**the chain terminates**. Argument-binding failures and `background(42)`-style
+on the `Orbitool` logger) → **one dialog** → **busy release per mode**
+(default/`join` return their count, `light` releases nothing) → **the chain
+terminates**. A classified failure — a proven memory shortage or a dead worker
+process — shows the warning dialog from
+[`failuredialog.py`](../../Orbitool/UI/utils/failuredialog.py) (caption and
+body, with **Open log folder**); everything else keeps the information dialog
+`showInfo(str(e))`. Argument-binding failures and `background(42)`-style
 payload errors enter the same fallback.
 
 ## Abort semantics

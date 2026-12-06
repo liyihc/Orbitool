@@ -27,7 +27,8 @@ traceback with a secondary failure.
   shown as one native `MessageBoxW` naming the error and the log path
   (`handle_main_exception`); Qt may not exist yet.
 - A multiprocessing spawn child (`is_spawn_child`, recognised by the
-  `--multiprocessing-fork` argument in `sys.argv`) redirects `sys.stderr` to
+  `--multiprocessing-fork` argument in `sys.argv`/`sys.orig_argv`) redirects
+  `sys.stderr` to
   `log.txt` at import time, before `freeze_support()` and unpickling, because the
   stdlib process bootstrap prints a worker's traceback to `sys.stderr` directly
   instead of through `sys.excepthook`. The child writes the traceback and exits
@@ -54,16 +55,19 @@ result. Don't dump long data; log a count. Exceptions keep their traceback
 A pool worker is a separate interpreter, so its start-up record is the only
 place its own memory numbers can be read:
 
-- The parent records the pool start before submitting the readiness probe:
-  `[MultiProcess] _run() workers=N commit=<used>/<limit> ram=<available>/<total>`
+- The parent records the pool start before submitting the readiness probe, with
+  the cached per-worker baseline (`unknown` before the first probe):
+  `[MultiProcess] _run() workers=N baseline=<MB|unknown> commit=<used>/<limit> ram=<available>/<total>`
   (GB, one decimal).
 - Each worker records after `init_process` adopts the settings:
-  `[Worker] init() pid=<pid> working_set=<MB> commit_available=<GB> ram_available=<GB>`.
+  `[worker] init_process() pid=<pid> working_set=<MB> commit_available=<GB> ram_available=<GB>`.
+- The successful probe's working set becomes the session baseline and is
+  logged as `[MultiProcess] _wait_for_probe() working_set=<MB>`.
 - When the watchdog sees a dead worker it adds one
-  `[MultiProcess] watchdog()` error record with the exit code(s) and the
-  counters from pool start and from detection; the task fallback then logs the
-  `WorkerFailure` with its traceback. The dialog shows the same exit code in
-  unsigned hex.
+  `[MultiProcess] _log_worker_failure()` error record with the exit code(s) and
+  the counters from pool start and from detection; the task fallback then logs
+  the `WorkerFailure` with its traceback. The dialog shows the same exit code
+  in unsigned hex.
 
 ## When
 

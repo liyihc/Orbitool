@@ -20,11 +20,11 @@ pass its own methods to the pool.  The boundary is enforced by
 import logging
 import os
 
-from Orbitool import setting
+from Orbitool import logger, setting
 from Orbitool.config import _Setting
 from Orbitool.utils.memory import format_gb, process_working_set, snapshot
 
-logger = logging.getLogger("Orbitool")
+_log = logging.getLogger("Orbitool")
 
 MEGABYTE = 1024 ** 2
 
@@ -51,21 +51,23 @@ def init_process(main_setting: _Setting):
     ram_available = (
         format_gb(state.ram_available)
         if state is not None else "unavailable")
-    logger.info(
-        f"[Worker] init() pid={pid} "
+    logger.i(
+        "worker",
+        f"init_process() pid={pid} "
         f"working_set={_format_working_set(working_set)} "
         f"commit_available={commit_available} "
         f"ram_available={ram_available}")
 
 
-def probe():
+def probe(task_func):
     """Readiness probe submitted right after the pool is created.
 
-    A worker that cannot import the task's modules dies before answering, so
-    the parent learns about the failure instead of silently receiving a
-    replacement worker.  Returns the answering worker's pid, the system
-    snapshot and its own working set; all three values cross back through the
-    pool result channel.
+    ``task_func`` is the task's item callable and is never called: unpickling
+    it imports its defining module in this child, so a worker that cannot
+    import the task's modules dies before answering instead of silently being
+    replaced.  Returns the answering worker's pid, the system snapshot and its
+    own working set (measured with the task module already imported); all
+    three values cross back through the pool result channel.
     """
     pid = os.getpid()
     return pid, snapshot(), process_working_set(pid)
@@ -81,6 +83,6 @@ def process_item(label, func, data, kwargs):
     try:
         ret = func(data, **kwargs)
     except Exception as e:
-        logger.error(str(e), exc_info=e)
+        _log.error(str(e), exc_info=e)
         return e
     return ret

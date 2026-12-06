@@ -62,8 +62,8 @@ pythonnet/`clr`.
   (one old tab module) and roughly 120 MB after (worker module plus the item
   function's model module). The remainder is the package root and the model
   chain; see the ticket for the per-task numbers. The real worker start-up log
-  line (`[Worker] init() working_set=…`) reports the smaller, pre-item number
-  because the item module is unpickled after the initializer runs.
+  line (`[worker] init_process() working_set=…`) reports the smaller, pre-item
+  number because the item module is unpickled after the initializer runs.
 
 ## Considered options
 

@@ -12,7 +12,9 @@ from PySide6 import QtCore
 
 from ... import setting
 from ...errors import WorkerFailure, format_exit_code
-from ...utils.memory import format_gb, set_worker_baseline, snapshot
+from ...logger import logger as log
+from ...utils.memory import (MEGABYTE, format_gb, get_worker_baseline,
+                             set_worker_baseline, snapshot)
 from ...worker import init_process, probe, process_item
 from ..utils import sleep
 from . import manager
@@ -46,27 +48,36 @@ def _memory_fields(state) -> str:
         f" ram={format_gb(state.ram_available)}/{format_gb(state.ram_total)}")
 
 
+def _format_working_set(working_set) -> str:
+    if working_set is None:
+        return "unknown"
+    return f"{working_set / MEGABYTE:.1f} MB"
+
+
 def _log_worker_failure(failure: WorkerFailure) -> None:
     codes = ", ".join(
         format_exit_code(code) for code in failure.exitcodes) or "unknown"
-    logger.error(
-        f"[MultiProcess] watchdog() workers={failure.worker_count}"
+    log.error(
+        "MultiProcess",
+        f"_log_worker_failure() workers={failure.worker_count}"
         f" exit_codes={codes}"
         f" start[{_memory_fields(failure.snapshot_start)}]"
         f" failure[{_memory_fields(failure.snapshot_failure)}]")
 
 
-def _wait_for_probe(pool, processes, start_snapshot, timeout=None,
+def _wait_for_probe(pool, processes, start_snapshot, task_func, timeout=None,
                     is_aborted=None):
     """Submit the readiness probe and wait for a worker to answer.
 
-    ``processes`` are the ``Pool`` workers snapshotted right after creation.
-    A worker that cannot import the task module dies without answering; the
-    held ``Process`` objects keep their ``exitcode`` readable even after the
-    pool drops and replaces the dead worker.  Raises ``WorkerFailure`` with
-    ``startup=True`` when every held worker has exited or the probe misses the
-    timeout.  ``is_aborted`` lets a user abort break the wait without being
-    reported as a worker failure (returns ``None`` then).
+    ``task_func`` is the task's item callable; it is pickled to the probe, so
+    unpickling the argument imports the task's module in the child before the
+    probe answers.  ``processes`` are the ``Pool`` workers snapshotted right
+    after creation.  A worker that cannot import the task module dies without
+    answering; the held ``Process`` objects keep their ``exitcode`` readable
+    even after the pool drops and replaces the dead worker.  Raises
+    ``WorkerFailure`` with ``startup=True`` when any held worker has exited or
+    the probe misses the timeout.  ``is_aborted`` lets a user abort break the
+    wait without being reported as a worker failure (returns ``None`` then).
     """
     if timeout is None:
         timeout = PROBE_TIMEOUT
@@ -79,21 +90,26 @@ def _wait_for_probe(pool, processes, start_snapshot, timeout=None,
             snapshot_failure=snapshot(),
             worker_count=len(processes))
 
-    result = pool.apply_async(probe)
+    result = pool.apply_async(probe, (task_func,))
     deadline = time.monotonic() + timeout
     while not result.ready():
         if is_aborted is not None and is_aborted():
             return None
-        if all(process.exitcode is not None for process in processes):
+        if any(process.exitcode is not None for process in processes):
             raise startup_failure()
         if time.monotonic() >= deadline:
             raise startup_failure()
         sleep(.1)
 
     try:
-        return result.get()
+        answered = result.get()
     except Exception as e:
         raise startup_failure() from e
+    if isinstance(answered, tuple) and len(answered) >= 3:
+        log.i(
+            "MultiProcess",
+            f"_wait_for_probe() working_set={_format_working_set(answered[2])}")
+    return answered
 
 
 class Thread(QtCore.QThread):
@@ -243,9 +259,11 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
 
             start_snapshot = snapshot()
             startup_workers = list(pool._pool)
-            logger.info(
-                f"[MultiProcess] _run() workers={len(startup_workers)} "
-                f"{_memory_fields(start_snapshot)}")
+            log.i(
+                "MultiProcess",
+                f"_run() workers={len(startup_workers)}"
+                f" baseline={_format_working_set(get_worker_baseline())}"
+                f" {_memory_fields(start_snapshot)}")
 
             def stop_worker_failure(failure: WorkerFailure):
                 _log_worker_failure(failure)
@@ -257,7 +275,7 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
 
             try:
                 answered = _wait_for_probe(
-                    pool, startup_workers, start_snapshot,
+                    pool, startup_workers, start_snapshot, self.func,
                     is_aborted=lambda: self.aborted)
             except WorkerFailure as failure:
                 if self.aborted:
@@ -266,14 +284,28 @@ class MultiProcess(QtCore.QThread, Generic[Data, Result]):
                 return
             if answered is None:  # the user aborted during the probe wait
                 return abort()
+            if self.aborted:
+                return abort()
 
             # The probe's own working set is the session's per-worker baseline;
             # the failure dialog multiplies it by the configured worker count.
             if isinstance(answered, tuple) and len(answered) >= 3:
                 set_worker_baseline(answered[2])
 
-            # A worker replaced during the probe must not fail the run at once,
-            # so the mid-run watch starts from a fresh snapshot.
+            # A worker that exited while the probe was answered is still a
+            # crash; only a clean start gets the fresh mid-run snapshot.
+            startup_exitcodes = _dead_worker_exitcodes(startup_workers)
+            if startup_exitcodes:
+                stop_worker_failure(WorkerFailure(
+                    startup=True,
+                    exitcodes=startup_exitcodes,
+                    snapshot_start=start_snapshot,
+                    snapshot_failure=snapshot(),
+                    worker_count=len(startup_workers)))
+                return
+
+            # A worker replaced between the checks above must not fail the run
+            # at once, so the mid-run watch starts from a fresh snapshot.
             run_workers = list(pool._pool)
 
             def dead_worker_failure():

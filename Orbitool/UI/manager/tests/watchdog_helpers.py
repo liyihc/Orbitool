@@ -19,6 +19,6 @@ def slow_probe(*args):
     return None
 
 
-def measured_probe(working_set):
+def measured_probe(working_set, *args):
     """A readiness probe that answers with a known working set."""
     return os.getpid(), None, working_set

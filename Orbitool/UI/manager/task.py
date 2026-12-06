@@ -273,7 +273,8 @@ class ui_task:
                 logger.error(str(e), exc_info=e)
                 try:
                     if isinstance(e, WorkerFailure):
-                        if worker_failure_is_memory(e):
+                        if (worker_failure_is_memory(e)
+                                or is_memory_shortage(e)):
                             showMemoryWarning(
                                 memory_worker_failure_text(e, snapshot()),
                                 MEMORY_CAPTION)

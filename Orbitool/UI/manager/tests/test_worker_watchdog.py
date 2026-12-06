@@ -74,7 +74,7 @@ def _raise(error):
 
 
 def test_probe_returns_pid_working_set_and_snapshot():
-    pid, state, working_set = worker.probe()
+    pid, state, working_set = worker.probe(abrupt_death_p.func)
 
     assert pid == os.getpid()
     assert state is not None
@@ -92,11 +92,73 @@ def test_init_process_logs_pid_working_set_and_counters(caplog):
         if record.name == "Orbitool"]
     line = next(
         message for message in messages
-        if message.startswith("[Worker] init()"))
+        if message.startswith("[worker] init_process()"))
     assert f"pid={os.getpid()}" in line
     assert "working_set=" in line
     assert "commit_available=" in line
     assert "ram_available=" in line
+
+
+class _ReadyResult:
+    def __init__(self, value):
+        self.value = value
+
+    def ready(self):
+        return True
+
+    def get(self):
+        return self.value
+
+
+class _PendingResult:
+    def ready(self):
+        return False
+
+
+class _RecordingPool:
+    def __init__(self, value):
+        self.value = value
+        self.applied = []
+
+    def apply_async(self, func, args=()):
+        self.applied.append((func, args))
+        return _ReadyResult(self.value)
+
+
+class _PendingPool:
+    def apply_async(self, func, args=()):
+        return _PendingResult()
+
+
+class _Process:
+    def __init__(self, exitcode):
+        self.exitcode = exitcode
+
+
+def test_probe_receives_the_task_item_callable_so_its_module_is_imported():
+    pool = _RecordingPool((os.getpid(), None, 1))
+
+    thread_module._wait_for_probe(
+        pool, [], None, abrupt_death_p.func, timeout=1)
+
+    # Unpickling the argument imports the callable's module in the child, so
+    # a task-module import failure kills the worker before the probe answers.
+    assert pool.applied == [(thread_module.probe, (abrupt_death_p.func,))]
+
+
+def test_any_dead_worker_during_the_probe_wait_is_a_startup_failure(
+        monkeypatch):
+    slept = []
+    monkeypatch.setattr(thread_module, "sleep", lambda _: slept.append(1))
+
+    with pytest.raises(WorkerFailure) as caught:
+        thread_module._wait_for_probe(
+            _PendingPool(), [_Process(None), _Process(3)], None, worker.probe,
+            timeout=30)
+
+    assert caught.value.startup is True
+    assert caught.value.exitcodes == (3,)
+    assert slept == []
 
 
 def test_probe_wait_reports_dead_workers_as_a_startup_failure():
@@ -106,7 +168,7 @@ def test_probe_wait_reports_dead_workers_as_a_startup_failure():
 
         with pytest.raises(WorkerFailure) as caught:
             thread_module._wait_for_probe(
-                pool, processes, None, timeout=30)
+                pool, processes, None, abrupt_death_p.func, timeout=30)
 
     failure = caught.value
     assert failure.startup is True
@@ -125,7 +187,7 @@ def test_probe_timeout_is_a_startup_failure(monkeypatch):
 
         with pytest.raises(WorkerFailure) as caught:
             thread_module._wait_for_probe(
-                pool, processes, None, timeout=0.5)
+                pool, processes, None, worker.probe, timeout=0.5)
 
     assert caught.value.startup is True
 
@@ -162,10 +224,15 @@ def test_abrupt_worker_death_mid_item_stops_the_run(caplog):
             message for message in messages
             if message.startswith("[MultiProcess] _run()"))
         assert "workers=1" in start_line
+        assert "baseline=" in start_line
         assert "commit=" in start_line
         assert "ram=" in start_line
         assert any(
-            message.startswith("[MultiProcess] watchdog()")
+            message.startswith("[MultiProcess] _wait_for_probe()")
+            and "working_set=" in message
+            for message in messages)
+        assert any(
+            message.startswith("[MultiProcess] _log_worker_failure()")
             and "exit_codes=0x00000003" in message
             for message in messages)
     finally:

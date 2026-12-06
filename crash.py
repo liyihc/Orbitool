@@ -36,12 +36,14 @@ MB_ICONERROR = 0x00000010
 def is_spawn_child(argv=None) -> bool:
     """Whether this interpreter was started as a multiprocessing spawn child.
 
-    Uses the fork argument in ``sys.argv`` rather than importing
-    ``multiprocessing`` state, because the spawn child must be recognised
-    before the process object is unpickled.
+    Uses the fork argument in ``sys.argv`` or ``sys.orig_argv`` rather than
+    importing ``multiprocessing`` state, because the spawn child must be
+    recognised before the process object is unpickled.  A spawn child on
+    Python 3.14 can already have ``sys.argv`` rewritten to the parent's
+    arguments, while ``sys.orig_argv`` still carries the fork argument.
     """
     if argv is None:
-        argv = sys.argv
+        argv = [*sys.argv, *getattr(sys, "orig_argv", ())]
     return SPAWN_FORK_ARG in argv
 
 

@@ -65,6 +65,17 @@ def test_spawn_child_detection_defaults_to_sys_argv(monkeypatch):
     assert crash.is_spawn_child()
 
 
+def test_spawn_child_detection_finds_the_fork_argument_in_orig_argv(
+        monkeypatch):
+    # A real spawn child on Python 3.14 can already have sys.argv rewritten to
+    # the parent's argv; sys.orig_argv still carries the fork argument.
+    monkeypatch.setattr(sys, "argv", ["Orbitool.exe"])
+    monkeypatch.setattr(
+        sys, "orig_argv", ["Orbitool.exe", "--multiprocessing-fork", "7"])
+
+    assert crash.is_spawn_child()
+
+
 def test_main_failure_logs_utf8_and_shows_one_message_naming_error_and_log(
         tmp_path, monkeypatch):
     log_path = tmp_path / "log.txt"
