@@ -63,6 +63,7 @@ if bad:
     "Orbitool.models.calibration.ion_peaks",
     "Orbitool.models.calibration.merge_denoise",
     "Orbitool.models.peakfit.base_fit_func",
+    "Orbitool.models.timeseries.functions",
 ])
 def test_worker_side_modules_import_no_ui_stack_in_a_fresh_interpreter(
         module_name):
@@ -111,6 +112,31 @@ def test_peak_fit_task_class_keeps_the_parent_side_hooks():
     for name in ("read", "read_len", "write", "exception"):
         hook = getattr(SplitPeaks, name)
         assert hook.__module__ == "Orbitool.UI.PeakFitUiPy", name
+
+
+def test_timeseries_item_functions_are_owned_by_the_model_layer():
+    from Orbitool.UI.TimeseriesesUiPy import CalcSumTimeSeries, CalcTimeseries
+    from Orbitool.models.timeseries.functions import (
+        calcSeriesItem, calcSumSeriesItem)
+
+    assert CalcTimeseries.func is calcSeriesItem
+    assert CalcTimeseries.func.__module__ == "Orbitool.models.timeseries.functions"
+    assert CalcSumTimeSeries.func is calcSumSeriesItem
+    assert CalcSumTimeSeries.func.__module__ == "Orbitool.models.timeseries.functions"
+
+
+def test_timeseries_task_classes_keep_the_parent_side_hooks():
+    from Orbitool.UI.TimeseriesesUiPy import CalcSumTimeSeries, CalcTimeseries
+    from Orbitool.UI.manager.thread import MultiProcess
+
+    for cls in (CalcTimeseries, CalcSumTimeSeries):
+        for name in ("read", "read_len", "write"):
+            hook = getattr(cls, name)
+            assert hook.__module__ == "Orbitool.UI.TimeseriesesUiPy", name
+        # Rollback stays inherited from the framework; the move must not add
+        # an override.
+        assert "exception" not in cls.__dict__
+        assert cls.exception is MultiProcess.exception
 
 
 def test_pool_callables_are_defined_in_the_worker_module():

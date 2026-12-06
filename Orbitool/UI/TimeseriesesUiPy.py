@@ -11,9 +11,10 @@ from PySide6 import QtWidgets
 
 from Orbitool.base.disk_structure import DiskListDirectView
 from Orbitool.models.formula import Formula
-from Orbitool.models.peakfit import BaseFunc as BaseFitFunc
 from Orbitool.models.peakfit import MassListItem, NoFitFunc
-from Orbitool.models.spectrum import Spectrum, safeCutSpectrum, splitPeaks
+from Orbitool.models.spectrum import Spectrum
+from Orbitool.models.timeseries.functions import (
+    calcSeriesItem, calcSumSeriesItem)
 from Orbitool.models.workspace.timeseries import TimeSeriesInfoRow
 from Orbitool.utils import binary_search
 
@@ -411,14 +412,7 @@ class CalcTimeseries(MultiProcess):
     def read_len(file: DiskListDirectView[Spectrum], **kwargs) -> int:
         return len(file)
 
-    @staticmethod
-    def func(spectrum: Spectrum, func: BaseFitFunc, mz_range_list: List[Tuple[float, float]], mz_cut: Tuple[float, float]):
-        mz, intensity = safeCutSpectrum(
-            spectrum.mz, spectrum.intensity, *mz_cut)
-
-        peaks = splitPeaks(mz, intensity)
-
-        return spectrum.start_time, [func.get_peak_max(peaks, mi, ma) for mi, ma in mz_range_list]
+    func = staticmethod(calcSeriesItem)
 
     @staticmethod
     def write(file, rets: Iterable[Tuple[datetime, Iterable[Tuple[float, float]]]], series: List[TimeSeries]):
@@ -440,13 +434,7 @@ class CalcSumTimeSeries(MultiProcess):
     def read_len(file: DiskListDirectView[Spectrum], **read_kwargs) -> int:
         return len(file)
 
-    @staticmethod
-    def func(spectrum: Spectrum, func: BaseFitFunc, mz_range: Tuple[float, float], target: str):
-        mz, intensity = safeCutSpectrum(
-            spectrum.mz, spectrum.intensity, *mz_range)
-        peaks = splitPeaks(mz, intensity)
-
-        return spectrum.start_time, func.get_peak_sum(peaks, target)
+    func = staticmethod(calcSumSeriesItem)
 
     @staticmethod
     def write(file, rets: Iterable[Tuple[datetime, float]], series: TimeSeries):
