@@ -59,6 +59,18 @@ def test_worker_module_imports_no_ui_stack_in_a_fresh_interpreter():
     _fresh_import_probe("Orbitool.worker")
 
 
+def test_denoise_item_module_imports_no_ui_stack_in_a_fresh_interpreter():
+    _fresh_import_probe("Orbitool.models.spectrum.functions")
+
+
+def test_denoise_item_function_is_owned_by_the_model_layer():
+    from Orbitool.UI.NoiseUiPy import ReadFromFile
+    from Orbitool.models.spectrum.functions import buildSpectrumItem
+
+    assert ReadFromFile.func is buildSpectrumItem
+    assert ReadFromFile.func.__module__ == "Orbitool.models.spectrum.functions"
+
+
 def test_pool_callables_are_defined_in_the_worker_module():
     import Orbitool.UI.manager.thread as thread_module
 
