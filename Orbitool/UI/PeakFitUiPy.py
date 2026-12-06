@@ -14,6 +14,7 @@ from Orbitool.models import peakfit as peakfit_func
 from Orbitool.models import spectrum as spectrum_func
 from Orbitool.models.formula import Formula, correct_formula, formula_range
 from Orbitool.models.peakfit import MassListHelper, MassListItem
+from Orbitool.models.peakfit.base_fit_func import splitPeakItem
 from Orbitool.models.spectrum import FittedPeak, Peak, PeakTags
 from Orbitool.utils import binary_search
 
@@ -665,9 +666,7 @@ class SplitPeaks(MultiProcess):
     def read_len(raw_peaks: List[Peak], **kwargs) -> int:
         return len(raw_peaks)
 
-    @staticmethod
-    def func(peak: Peak, func: peakfit_func.BaseFunc):
-        return func.splitPeak(peak)
+    func = staticmethod(splitPeakItem)
 
     @staticmethod
     def write(file, rets):

@@ -62,6 +62,7 @@ if bad:
     "Orbitool.models.spectrum.functions",
     "Orbitool.models.calibration.ion_peaks",
     "Orbitool.models.calibration.merge_denoise",
+    "Orbitool.models.peakfit.base_fit_func",
 ])
 def test_worker_side_modules_import_no_ui_stack_in_a_fresh_interpreter(
         module_name):
@@ -94,6 +95,22 @@ def test_calibration_task_classes_keep_the_parent_side_hooks():
         for name in ("read", "read_len", "write", "exception"):
             hook = getattr(cls, name)
             assert hook.__module__ == "Orbitool.UI.CalibrationUiPy", name
+
+
+def test_peak_fit_item_function_is_owned_by_the_model_layer():
+    from Orbitool.UI.PeakFitUiPy import SplitPeaks
+    from Orbitool.models.peakfit.base_fit_func import splitPeakItem
+
+    assert SplitPeaks.func is splitPeakItem
+    assert SplitPeaks.func.__module__ == "Orbitool.models.peakfit.base_fit_func"
+
+
+def test_peak_fit_task_class_keeps_the_parent_side_hooks():
+    from Orbitool.UI.PeakFitUiPy import SplitPeaks
+
+    for name in ("read", "read_len", "write", "exception"):
+        hook = getattr(SplitPeaks, name)
+        assert hook.__module__ == "Orbitool.UI.PeakFitUiPy", name
 
 
 def test_pool_callables_are_defined_in_the_worker_module():
