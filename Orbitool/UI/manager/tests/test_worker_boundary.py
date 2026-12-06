@@ -14,6 +14,8 @@ import sys
 import traceback
 from pathlib import Path
 
+import pytest
+
 from Orbitool import setting
 from Orbitool.worker import init_process, process_item
 
@@ -55,12 +57,15 @@ if bad:
         f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
 
 
-def test_worker_module_imports_no_ui_stack_in_a_fresh_interpreter():
-    _fresh_import_probe("Orbitool.worker")
-
-
-def test_denoise_item_module_imports_no_ui_stack_in_a_fresh_interpreter():
-    _fresh_import_probe("Orbitool.models.spectrum.functions")
+@pytest.mark.parametrize("module_name", [
+    "Orbitool.worker",
+    "Orbitool.models.spectrum.functions",
+    "Orbitool.models.calibration.ion_peaks",
+    "Orbitool.models.calibration.merge_denoise",
+])
+def test_worker_side_modules_import_no_ui_stack_in_a_fresh_interpreter(
+        module_name):
+    _fresh_import_probe(module_name)
 
 
 def test_denoise_item_function_is_owned_by_the_model_layer():
@@ -69,6 +74,26 @@ def test_denoise_item_function_is_owned_by_the_model_layer():
 
     assert ReadFromFile.func is buildSpectrumItem
     assert ReadFromFile.func.__module__ == "Orbitool.models.spectrum.functions"
+
+
+def test_calibration_item_functions_are_owned_by_the_model_layer():
+    from Orbitool.UI.CalibrationUiPy import CalibrateMergeDenoise, SplitAndFitPeak
+    from Orbitool.models.calibration.ion_peaks import splitAndFitIonPeaks
+    from Orbitool.models.calibration.merge_denoise import calibrateMergeDenoise
+
+    assert SplitAndFitPeak.func is splitAndFitIonPeaks
+    assert SplitAndFitPeak.func.__module__ == "Orbitool.models.calibration.ion_peaks"
+    assert CalibrateMergeDenoise.func is calibrateMergeDenoise
+    assert CalibrateMergeDenoise.func.__module__ == "Orbitool.models.calibration.merge_denoise"
+
+
+def test_calibration_task_classes_keep_the_parent_side_hooks():
+    from Orbitool.UI.CalibrationUiPy import CalibrateMergeDenoise, SplitAndFitPeak
+
+    for cls in (SplitAndFitPeak, CalibrateMergeDenoise):
+        for name in ("read", "read_len", "write", "exception"):
+            hook = getattr(cls, name)
+            assert hook.__module__ == "Orbitool.UI.CalibrationUiPy", name
 
 
 def test_pool_callables_are_defined_in_the_worker_module():

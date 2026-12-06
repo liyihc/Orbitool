@@ -14,9 +14,10 @@ from Orbitool.base.disk_structure import DiskListDirectView
 from Orbitool.models import peakfit, spectrum as spectrum_func
 from Orbitool.models.spectrum import Spectrum, SpectrumInfo
 from Orbitool.models.calibration import Calibrator
-from Orbitool.models.peakfit.normal_distribution import NormalDistributionFunc
+from Orbitool.models.calibration.ion_peaks import splitAndFitIonPeaks
+from Orbitool.models.calibration.merge_denoise import calibrateMergeDenoise
 from Orbitool.models.workspace import WorkSpace
-from Orbitool.models.workspace.calibration import CalibratedNoiseLOD, CalibratorInfoSegment
+from Orbitool.models.workspace.calibration import CalibratedNoiseLOD
 from Orbitool.utils import binary_search
 
 from . import CalibrationUi
@@ -469,48 +470,7 @@ class SplitAndFitPeak(MultiProcess):
     def read_len(h5_spectra: DiskListDirectView[Spectrum], **kwargs) -> int:
         return len(h5_spectra)
 
-    @staticmethod
-    def func(data: Spectrum, fit_func: NormalDistributionFunc, ions: List[float], rtol: float, segments: List[CalibratorInfoSegment], **kwargs):
-        ions_peak: List[Tuple[float, float]] = []
-        mz = data.mz
-        intensity = data.intensity
-        segment_index = 0
-        for ion in ions:
-            while segments[segment_index].end_point < ion:
-                segment_index += 1
-            segment = segments[segment_index]
-            delta = ion * rtol
-            mz_, intensity_ = spectrum_func.safeCutSpectrum(
-                mz, intensity, ion - delta, ion + delta)
-
-            peaks = spectrum_func.splitPeaks(mz_, intensity_)
-
-            # intensity filter for noise
-            peaks = [peak for peak in peaks if peak.maxIntensity >
-                     segment.intensity_filter]
-
-            # find highest peak within rtol
-            find = False
-            if len(peaks) > 0:
-                indexes = np.argsort(peak.maxIntensity for peak in peaks)
-                peaks = [peaks[index] for index in indexes]
-
-                while len(peaks) > 0:
-                    peak = peaks.pop()
-                    target_peaks = fit_func.splitPeak(peak)
-
-                    index = np.argmax(
-                        [peak.peak_intensity for peak in target_peaks])
-                    peak = target_peaks[index]
-                    if abs(peak.peak_position / ion - 1) < segment.rtol:
-                        ions_peak.append(
-                            (peak.peak_position, peak.peak_intensity))
-                        find = True
-                        break
-            if not find:
-                ions_peak.append((math.nan, math.nan))
-
-        return data.path, ions_peak
+    func = staticmethod(splitAndFitIonPeaks)
 
     @staticmethod
     def write(file, rets, **kwargs):
@@ -553,88 +513,7 @@ class CalibrateMergeDenoise(MultiProcess):
                 cnt += 1
         return cnt
 
-    @staticmethod
-    def func(data: List[Tuple[Spectrum, List[float], List[Calibrator]]],
-             noise_skip: bool, calibrate_skip: bool, average_rtol: float,
-             quantile: float, mass_dependent: bool, n_sigma: bool,
-             spectrum_dependent: bool, points: np.ndarray, deltas: np.ndarray,
-             params: np.ndarray, subtract: bool, poly_coef: np.ndarray, std: float,
-             formula_names: List[str], formula_masses: List[float],
-             formula_deltas: List[int], formula_useable: List[bool]
-             ) -> Tuple[Spectrum, List[Tuple[str, float, float, float]]]:
-        if not data:
-            raise ValueError("no denoised spectra to calibrate")
-        spectra = []
-        paths = set()
-        start_times = []
-        end_times = []
-        calibrator: Calibrator
-        for spectrum, separators, calibrators in data:
-            if not calibrate_skip:
-                if calibrators is None:
-                    raise ValueError(
-                        f"no calibration info for path {spectrum.path}")
-                mz = []
-                for mz_part, calibrator in zip(spectrum_func.safeSplitSpectrum(spectrum.mz, spectrum.intensity, separators), calibrators):
-                    mz.append(calibrator.calibrate_mz(mz_part))
-                spectrum.mz = np.concatenate(mz)
-            spectra.append((spectrum.mz, spectrum.intensity,
-                            (spectrum.end_time - spectrum.start_time).total_seconds()))
-            paths.add(spectrum.path)
-            start_times.append(spectrum.start_time)
-            end_times.append(spectrum.end_time)
-
-        path = paths.pop() if len(paths) == 1 else ""
-        mz, intensity = spectrum_func.averageSpectra(
-            spectra, average_rtol, drop_input=True)
-
-        # (formula, mass, noise, LOD); the "global" row carries a blank mass. This
-        # is the same table the Noise tab shows, computed on the calibrated and
-        # averaged spectrum, and it is what the Spectra List export writes later.
-        rows: List[Tuple[str, float, float, float]] = []
-
-        if not noise_skip:
-            if spectrum_dependent:
-                fit_points = np.asarray(formula_masses, dtype=float)
-                fit_deltas = np.asarray(formula_deltas, dtype=np.int32)
-                poly_coef, std, slt, params = spectrum_func.getNoiseParams(
-                    mz, intensity, quantile, mass_dependent, fit_points, fit_deltas)
-                points = fit_points[slt]
-                deltas = fit_deltas[slt]
-                param_index = 0
-                for i, name in enumerate(formula_names):
-                    if slt[i]:
-                        noise, lod = spectrum_func.getNoiseLODFromParam(
-                            params[param_index], n_sigma)
-                        param_index += 1
-                    else:
-                        noise, lod = 0.0, 0.0
-                    rows.append((name, float(formula_masses[i]),
-                                 float(noise), float(lod)))
-            else:
-                param_index = 0
-                for i, name in enumerate(formula_names):
-                    if formula_useable[i]:
-                        noise, lod = spectrum_func.getNoiseLODFromParam(
-                            params[param_index], n_sigma)
-                        param_index += 1
-                    else:
-                        noise, lod = 0.0, 0.0
-                    rows.append((name, float(formula_masses[i]),
-                                 float(noise), float(lod)))
-
-            global_noise, global_lod = spectrum_func.getGlobalShownNoise(
-                poly_coef, n_sigma, std)
-            rows.insert(0, ("global", math.nan,
-                            float(global_noise), float(global_lod)))
-
-            mz, intensity = spectrum_func.denoiseWithParams(
-                mz, intensity, poly_coef, std, params, points, deltas, n_sigma, subtract)
-
-        spectrum = Spectrum(
-            mz=mz, intensity=intensity, path=path,
-            start_time=min(start_times), end_time=max(end_times))
-        return spectrum, rows
+    func = staticmethod(calibrateMergeDenoise)
 
     @staticmethod
     def write(file: WorkSpace, rets: Iterable[Tuple[Spectrum, List[Tuple[str, float, float, float]]]], **kwargs):
