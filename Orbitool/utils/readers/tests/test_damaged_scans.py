@@ -89,9 +89,6 @@ class StubReader(thermo.File):
     def datetimeRange2ScanNumRange(self, time_range):
         return (1, 6)  # raw scans 1..5
 
-    def _getFirstFilterInRawNumRange(self, start, stop, filter):
-        return object()
-
     def getSpectrumFilter(self, scan, is_raw_scan_num=False):
         return {"mass": "50.0-2000.0", "string": "FTMS + p NSI"}
 

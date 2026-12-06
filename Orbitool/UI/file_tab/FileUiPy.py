@@ -255,16 +255,29 @@ class Widget(QtWidgets.QWidget):
         if len(indexes) == 0:
             return None
 
-        paths = self.pathlist.subList(indexes)
-        self.info.spectrum_infos = await background(self._process_paths(paths.paths), "get infomations from selected spectra")
-
-        self.callback.emit()
+        await self._show_spectra(self.pathlist.subList(indexes).paths,
+                                 "get infomations from selected spectra",
+                                 "selected file(s)")
 
     @ui_task
     async def processAll(self):
-        self.info.spectrum_infos = await background(self._process_paths(self.pathlist.paths), "get infomations from spectra")
+        await self._show_spectra(self.pathlist.paths,
+                                 "get infomations from spectra", "all file(s)")
 
+    async def _show_spectra(self, paths: List[Path], msg: str, source: str):
+        infos, skipped = await background(self._process_paths(paths), msg)
+        self.info.spectrum_infos = infos
+        self._report_empty_windows(skipped, source)
         self.callback.emit()
+
+    def _report_empty_windows(self, skipped: int, source: str):
+        """Say how many rows the filters left without data. Silent when none were
+        dropped: an empty message on every build would be noise."""
+        if not skipped:
+            return
+        logger.i(TAG, f"_report_empty_windows() source={source} skipped={skipped}")
+        self.manager.msg.emit(
+            f"{skipped} empty window(s) skipped: no scan passes the filters")
 
     def _process_paths(self, paths: List[Path]):
         ui = self.ui

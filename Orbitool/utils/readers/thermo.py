@@ -4,7 +4,7 @@
 
 from datetime import datetime, timedelta
 from functools import cached_property
-from typing import Dict, List, Tuple, Counter, Any
+from typing import Any, Counter, Dict, List, Optional, Tuple
 import os
 
 import numpy as np
@@ -179,15 +179,6 @@ class File:
     def getUniqueFilters(self):
         return list(map(to_spectrum_filter, self.rawfile.GetFilters()))
 
-    def _getFirstFilterInRawNumRange(self, start: int, stop: int, target_filter: SpectrumFilter):
-        f = self.rawfile
-        filters = f.GetFilters()
-        for rawfilter in filters:
-            filter = to_spectrum_filter(rawfilter)
-            if spectrum_filter.filter_match(filter, target_filter):
-                return rawfilter
-        return None
-
     def getSpectrumFilter(self, scan_num, is_raw_scan_num=False):
         if not is_raw_scan_num:
             scan_num = self.getRawScanNum(scan_num)
@@ -209,25 +200,75 @@ class File:
             method=(lambda _, i: self.getSpectrumRetentionTime(i)))
         return (s.start, s.stop)
 
+    @cached_property
+    def distinctFilters(self):
+        """The file's distinct scan filters, in the order the reader lists them.
+
+        Trusts `GetFilters()` to be deduplicated -- the file-level early-out in
+        `has_spectrum_in_scan_range` is O(#filters) only because of that.
+        """
+        return list(self.rawfile.GetFilters())
+
+    def has_spectrum_in_time_range(self, start: datetime, end: datetime,
+                                   filter: SpectrumFilter,
+                                   stats_filter: StatsFilters) -> bool:
+        """Whether any scan in this window survives the filters, reading no profile.
+
+        The scan range is resolved exactly as `getAveragedSpectrumInTimeRange` resolves
+        it, so a pre-judgement made here cannot disagree with the read that follows.
+        A window with no filters is taken as non-empty: only damage can empty it, and
+        the read reports that separately.
+        """
+        if not filter and not stats_filter:
+            # A generated window always intersects its file, so it holds a scan.
+            return True
+        start_num, stop_num = map(
+            self.getRawScanNum, self.datetimeRange2ScanNumRange((start, end)))
+        return self.has_spectrum_in_scan_range(start_num, stop_num, filter, stats_filter)
+
+    def has_spectrum_in_scan_range(self, start: int, stop: int,
+                                   filter: SpectrumFilter,
+                                   stats_filter: StatsFilters) -> bool:
+        """Whether any raw scan in [start, stop) survives the filters, reading no profile.
+
+        Cheapest test first: a window with no filter at all keeps every scan, and the
+        file's distinct filters can rule the whole file out before a scan is looked at;
+        a file with a single distinct filter settles any non-empty window by itself.
+        Only then are the window's scans inspected -- and each is converted with just
+        the fields the filter names, because building all five costs about five times
+        what reading the one a filter usually compares does.
+
+        This answers the same question as the read, but from scan headers, so it can be
+        used to drop a window that would only ever average to nothing.
+        """
+        if stop <= start:
+            return False
+        if not filter and not stats_filter:
+            return True
+        keys = tuple(filter)
+        filters = self.distinctFilters
+        if filter:
+            if not any(spectrum_filter.filter_match(to_spectrum_filter(f, keys), filter)
+                       for f in filters):
+                return False
+            if len(filters) == 1 and not stats_filter:
+                return True
+        for i in range(start, stop):
+            raw = self.rawfile.GetFilterForScanNumber(i)
+            if not spectrum_filter.filter_match(to_spectrum_filter(raw, keys), filter):
+                continue
+            if stats_filter and not spectrum_filter.stats_match(
+                    to_spectrum_stats(self.rawfile.GetScanStatsForScanNumber(i)),
+                    stats_filter):
+                continue
+            return True
+        return False
+
     def scanNumRange2TimeRange(self, numRange: Tuple[int, int]) -> Tuple[timedelta, timedelta]:
         return self.getSpectrumRetentionTime(numRange[0]), self.getSpectrumRetentionTime(numRange[1] - 1)
 
     def scanNumRange2DatetimeRange(self, numRange: Tuple[int, int]):
         return self.creationDatetime + self.getSpectrumRetentionTime(numRange[0]), self.creationDatetime + self.getSpectrumRetentionTime(numRange[1])
-
-    def checkAverageEmpty(self, filter: SpectrumFilter, timeRange: Tuple[timedelta, timedelta] = None, numRange: Tuple[int, int] = None):
-        if timeRange is not None and numRange is None:
-            start, end = self.timeRange2ScanNumRange(timeRange)
-        elif numRange is not None and timeRange is None:
-            start, end = numRange
-        else:
-            raise ValueError(
-                "`timeRange` or `numRange` must be provided and only one can be provided")
-
-        for i in range(start, end):
-            if spectrum_filter.filter_match(self.getSpectrumFilter(i), filter):
-                return False
-        return True
 
     def getAveragedSpectrumInTimeRange(self, start: datetime, end: datetime, rtol, filter: SpectrumFilter,
                                        stats_filter: StatsFilters):
@@ -242,7 +283,7 @@ class File:
         # averaged = Extensions.AverageScansInTimeRange(self.rawfile, start, end, scanfilter, MassOptions(rtol, ToleranceUnits.ppm))
         startNum, stopNum = list(
             map(self.getRawScanNum, self.datetimeRange2ScanNumRange((start, end))))
-        if self._getFirstFilterInRawNumRange(startNum, stopNum, filter) is None:
+        if not self.has_spectrum_in_scan_range(startNum, stopNum, filter, stats_filter):
             return None, None, {}
         average_list = CSharpList[Int32]()
         cnt = 0
@@ -369,16 +410,31 @@ class File:
             yield to_spectrum_stats(rawfile.GetScanStatsForScanNumber(index))
 
 
-def to_spectrum_filter(rawfilter) -> SpectrumFilter:
-    r = rawfilter.GetMassRange(0)
-    return SpectrumFilter(
-        string=rawfilter.ToString(),
-        polarity=str(convertPolarity[rawfilter.Polarity]),
-        mass=f"{r.Low:.1f}-{r.High:.1f}",
-        CiD="off" if rawfilter.HigherEnergyCiD.ToString(
-        ) == "Off" else format(rawfilter.HigherEnergyCiDValue, ".2f"),
-        scan=f"{rawfilter.ScanMode.ToString()} {rawfilter.ScanData.ToString()}"
-    )
+def to_spectrum_filter(rawfilter, keys: Optional[Tuple[str, ...]] = None) -> SpectrumFilter:
+    """Read a .NET scan filter into the string dict the filter model compares.
+
+    `keys` restricts the conversion to the fields a comparison needs. Every field is
+    computed on its own, so a partial dict compares exactly like a full one -- and the
+    build-time emptiness check, which runs once per scan, avoids the ~5x cost of
+    building fields it never looks at.
+    """
+    if keys is None:
+        keys = spectrum_filter.filter_headers
+    result: SpectrumFilter = {}
+    if "string" in keys:
+        result["string"] = rawfilter.ToString()
+    if "polarity" in keys:
+        result["polarity"] = str(convertPolarity[rawfilter.Polarity])
+    if "mass" in keys:
+        mass_range = rawfilter.GetMassRange(0)
+        result["mass"] = f"{mass_range.Low:.1f}-{mass_range.High:.1f}"
+    if "CiD" in keys:
+        result["CiD"] = ("off" if rawfilter.HigherEnergyCiD.ToString() == "Off"
+                         else format(rawfilter.HigherEnergyCiDValue, ".2f"))
+    if "scan" in keys:
+        result["scan"] = (f"{rawfilter.ScanMode.ToString()}"
+                          f" {rawfilter.ScanData.ToString()}")
+    return result
 
 
 def to_spectrum_stats(rawstats) -> SpectrumStats:

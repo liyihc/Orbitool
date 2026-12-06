@@ -71,9 +71,11 @@ the same file again and reports it again. `log.txt` is the permanent record.
 
 **show average** reads the selected window, so the [Spectra List](dockers.md) must
 have been built on the [Files tab](file-tab.md) first (**All file(s)** or
-**Selected file(s)**). With no list — or a window whose scans the **Spectrum
-filters** all excluded — the tab says so and points back to the step that fixes
-it. A window lost to damage is reported as the **Damaged .RAW files** dialog above.
+**Selected file(s)**). With no list, the tab says so and points back to that step.
+A window whose scans the **Spectrum filters** (or a TIC condition) leave empty is
+not listed at all, and a window lost to damage is reported as the **Damaged .RAW
+files** dialog above. A workspace saved before that behaviour can still list such
+a window; clicking it says so and points back to the rebuild.
 
 ## Export
 

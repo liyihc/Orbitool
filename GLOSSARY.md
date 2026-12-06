@@ -30,6 +30,27 @@ The relative m/z window in which two rows are considered the same mass;
 entered in ppm. Governs Add, Import, Merge and Compare alike.
 _Avoid_: precision, resolution
 
+## Spectra
+
+**Spectrum** (Spectra List):
+One averaging period over one or more `.RAW` files: the unit the Spectra List
+lists as a row and the later tabs read. Its start and end times are the
+period's, even when the spectrum filter leaves only some of its scans.
+_Avoid_: averaged scan, spectrum window
+
+**Spectrum filter**:
+A scan-level condition on a scan's filter fields (`string`, `polarity`, `mass`,
+`CiD`, `scan`), plus optional TIC comparisons, that decides which scans enter
+an average. It is recorded when the list is built and applied when a spectrum
+is read.
+_Avoid_: scan filter
+
+**Empty window**:
+An averaging period with no scan left after the spectrum filters. It is
+dropped when a list is built, so a rebuild never lists it.
+_Avoid_: empty spectrum (that is a spectrum that failed to read, reported
+separately)
+
 ## Processing
 
 **Worker process**:

@@ -55,10 +55,6 @@
 
 - [ ] `to_spectrum_filter` 只取 `GetMassRange(0)`（**只有第 0 段**）→ 分段扫描的
       filter 签名看不见段数/后续段。本轮崩溃**已排除**与此有关，但对分段数据是否正确仍待评估。
-- [ ] `thermo.py` 的 `_getFirstFilterInRawNumRange(start, stop, filter)` **忽略 `start`/`stop`**，
-      只回答"这个文件里有没有任何匹配的 filter"，因此拿它当"窗口非空"的守卫是无效的
-      （掩盖空窗口信号，是诊断障碍）。
-- [ ] `checkAverageEmpty` 全仓无调用者（死代码）。
 - [ ] 损坏缓存目前是 **per reader 实例**；多文件工作区里 reader 每个窗口重建（实测 `call#` 恒为 1），
       所以损坏文件每个受影响窗口都要重学一次（约 +250 ms）。提升为按路径的会话级可省掉 ——
       但会引入 reader 之外的状态，**已决定暂不做**。

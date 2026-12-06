@@ -24,7 +24,8 @@ MS instrument for atmospheric work, follow the steps below.
    polarity of your spectra.
 2. **All file(s)** (`Return`) to build the spectra list, or **Selected file(s)**
    (`Alt + S`) for just the highlighted rows. Configure averaging first if you
-   want it (every N time/scan periods, or a custom set).
+   want it (every N time/scan periods, or a custom set). A window the spectrum
+   filters leave with no scan is skipped, not listed.
 3. **Noise** — select a spectrum, **Calc noise for the selected spectrum**
    (`Alt + C`), then **denoise** (`Return`).
 4. **Peak Shape** — review the peaks used to estimate width, remove outliers,

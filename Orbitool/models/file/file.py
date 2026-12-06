@@ -168,17 +168,40 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
 
     @classmethod
     def infosFromPeriods(cls, paths: List[Path], filter, stats_filter, periods: List[PeriodItem]):
+        """Windows for every period a file covers, and how many periods were dropped.
+
+        A window is kept even when only some of its scans pass the filters: it still
+        averages to something, on the scans that survive. A period whose files
+        contribute no surviving scan at all could only produce an empty spectrum -- a
+        row that fails when clicked -- so it is left out instead, and counted in the
+        returned number so the caller can report it.
+
+        `average_index` numbers a period's kept pieces from 0, so a period whose first
+        file was dropped still reads as the start of its row.
+        """
         results: List[cls] = []
+        dropped = 0
 
         scan_num_sum = 0
 
         i = 0
         period = periods[i]
-        average_index = 0
+        kept_in_period = 0
+        dropped_in_period = False
 
         generate_flag = False
         next_period_flag = False
         next_file_flag = False
+
+        def close_period():
+            # A period that dropped every piece it had loses its row; one kept piece
+            # keeps it. Counted per period, not per file piece, because the list's rows
+            # are periods.
+            nonlocal kept_in_period, dropped_in_period, dropped
+            if dropped_in_period and not kept_in_period:
+                dropped += 1
+            kept_in_period = 0
+            dropped_in_period = False
 
         for path in paths:
             handler = path.getFileHandler()
@@ -209,28 +232,35 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
                             next_period_flag = True
 
                 if generate_flag:
-                    info = cls(
-                        start_time=time_range[0], end_time=time_range[1], path=path.path,
-                        filter=filter, stats_filter=stats_filter, average_index=average_index)
-                    results.append(info)
+                    if handler.has_spectrum_in_time_range(
+                            time_range[0], time_range[1], filter, stats_filter):
+                        info = cls(
+                            start_time=time_range[0], end_time=time_range[1], path=path.path,
+                            filter=filter, stats_filter=stats_filter, average_index=kept_in_period)
+                        results.append(info)
+                        kept_in_period += 1
+                    else:
+                        dropped_in_period = True
 
                 if next_period_flag:
-                    average_index = 0
+                    close_period()
                     i += 1
                     if i >= len(periods):
-                        return results
+                        return results, dropped
                     period = periods[i]
-                elif next_file_flag:  # same period with next file
-                    average_index += 1
                 next_period_flag = False
                 generate_flag = False
             next_file_flag = False
 
             scan_num_sum += handler.totalScanNum
-        return results
+
+        close_period()
+        return results, dropped
 
     @classmethod
     def infosFromPath_withoutAveraging(cls, paths: List[Path], filter, stats_filter, timeRange):
+        """One window per matching scan, and no dropped period: the filter is applied
+        before each info is created, so nothing empty is ever built."""
         delta_time = timedelta(seconds=1)
         info_list: List[cls] = []
         for path in paths:
@@ -248,7 +278,7 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
                         start_time=time - delta_time, end_time=time + delta_time,
                         path=path.path, filter=filter, stats_filter=stats_filter, average_index=0)
                     info_list.append(info)
-        return info_list
+        return info_list, 0
 
     def get_spectrum_from_info(self, rtol: float = 1e-6, with_minutes=False,
                                last_reader: Optional["LastReader"] = None, *,

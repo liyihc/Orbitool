@@ -1,8 +1,9 @@
 """Empty-spectrum feedback on the Noise tab.
 
 Reading the selected spectrum can produce nothing for three different reasons,
-and the tab must name the right one: the spectra list was never built, the
-filter excluded every scan, or the scans were all damaged -- the last is left
+and the tab must name the right one: the spectra list was never built, every
+scan in the window fails the filters (reachable only from a list built before
+empty windows were skipped), or the scans were all damaged -- the last is left
 to the damaged-file report, which already says which files and scans.
 
 The read path is stubbed, so no `.RAW` is needed.
@@ -63,8 +64,8 @@ def test_a_window_whose_scans_are_all_filtered_out_says_so(env, monkeypatch):
     env.window.noiseTab.showSelectedSpectrum()
 
     assert env.dialogs == [(
-        "Every scan here is excluded by the filter."
-        " Adjust it on the File tab and rebuild.",
+        'No scan here passes the filters. Rebuild the list on the'
+        ' File tab with "All file(s)" or "Selected file(s)".',
         "No spectra in this window")]
 
 

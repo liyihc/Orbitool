@@ -20,9 +20,12 @@ works on.
 
 ## Filter and pick
 
-- **Spectrum filters** narrow which spectra are shown: add a row with `+`,
+- **Spectrum filters** narrow which scans are averaged: add a row with `+`,
   remove it with `-`, then **refresh filter**. Each row is a
-  property / operator / value condition.
+  property / operator / value condition, or a **TIC** comparison
+  (`==` / `<=` / `>=`). An averaging period whose scans all fail the filters
+  has no data, so it is left out of the list instead of appearing as a row that
+  fails when clicked; the build reports how many were dropped.
 - **Show spectra for** — **Selected file(s)** (`Alt + S`) or **All file(s)**
   (`Return`) — populates the [Spectra List](dockers.md) with the matching
   spectra. **All if no peak selected** style behaviour applies here too.

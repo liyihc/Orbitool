@@ -30,13 +30,14 @@ from .utils import (TableUtils, format_noise_lod, get_tablewidget_selected_row,
 TAG = "NoiseUiPy"
 
 # Empty-spectrum feedback: the caption names the situation, the body the step
-# out of it. Two distinct causes; a window lost to damage is left to
-# `reportDamagedFiles`.
+# out of it. A build no longer lists a window whose scans all fail the filters,
+# so that dialog is reached only from a list built before that (or a file that
+# changed since); a window lost to damage is left to `reportDamagedFiles`.
 NO_LIST_CAP = "No spectra list"
 NO_LIST_BODY = 'Build the list first: File tab → "All file(s)".'
 FILTERED_CAP = "No spectra in this window"
-FILTERED_BODY = ("Every scan here is excluded by the filter."
-                 " Adjust it on the File tab and rebuild.")
+FILTERED_BODY = ('No scan here passes the filters. Rebuild the list on the'
+                 ' File tab with "All file(s)" or "Selected file(s)".')
 
 
 def damagedFilesMessage(damaged: thermo.DamagedScansByFile) -> str:
@@ -202,8 +203,9 @@ class Widget(QtWidgets.QWidget):
             self.plotSelectSpectrum()
             self.ui.denoisePushButton.setEnabled(False)
         elif not damaged:
-            # Nothing was averaged and nothing was damaged, so the filter is
-            # what excluded every scan in the window.
+            # Nothing was averaged and nothing was damaged. A build no longer lists
+            # such a window, so this is a list built before that behaviour (or a file
+            # that changed since); the dialog points at the rebuild.
             logger.i(TAG, f"readSelectedSpectrum() window=[{left},{right}] "
                           f"damaged={len(damaged)}")
             showInfo(FILTERED_BODY, FILTERED_CAP)

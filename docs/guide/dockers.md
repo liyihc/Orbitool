@@ -10,8 +10,9 @@ into floating windows or rearranged:
 ## Spectra List
 
 The averaged spectra produced by the [Files tab](file-tab.md). **show spectra
-after** filters by time; **Select spectra** / **All spectra** (both in the
-**Export** group) export them.
+after** chooses which stage to list: **File tab** (the averaged windows) or
+**Calibrate tab** (the calibrated spectra). **Select spectra** / **All
+spectra** (both in the **Export** group) export them.
 
 **Noise results** (Calibrate tab only) exports the per-spectrum noise/LOD table
 recorded during calibration — one `noise_results <time range>.csv` per calibrated
