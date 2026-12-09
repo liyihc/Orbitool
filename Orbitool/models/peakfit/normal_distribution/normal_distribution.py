@@ -11,6 +11,15 @@ from .nd import func, maxFitNum, mergePeaksParam
 from ..base_fit_func import BaseFunc
 
 
+MIN_SPLIT_POSITION_GAP = 1e-6
+
+
+def areSplitPositionsValid(positions: np.ndarray, mz_min: float, mz_max: float) -> bool:
+    positions = np.sort(positions)
+    return bool(positions[0] >= mz_min and positions[-1] <= mz_max
+                and np.all(np.diff(positions) >= MIN_SPLIT_POSITION_GAP))
+
+
 def getParam(peak: Peak, resolution=140000):
     mz: np.ndarray = peak.mz
     intensity: np.ndarray = peak.intensity
@@ -137,8 +146,7 @@ class NormalDistributionFunc(BaseFunc, BaseRowStructure):
                 fittedParam = curve_fit(
                     funcFit, mz, intensity, p0=param, maxfev=maxFitNum(num))[0]
                 params = np.stack((fittedParam[::2], fittedParam[1::2]), 1)
-                m = params[:, 1]
-                if m.min() < mz_min or m.max() > mz_max or any(m[1:] - m[:-1] < 1e-6):
+                if not areSplitPositionsValid(params[:, 1], mz_min, mz_max):
                     raise RuntimeError()
 
                 return self.generate_peak_from_param(mz, params)
