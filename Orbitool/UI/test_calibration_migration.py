@@ -263,6 +263,30 @@ def test_calibration_calibrate_runs_merge_and_emits_callback(env):
     assert info.noise_lod == []             # denoise was skipped
 
 
+def test_calibration_sums_scan_num_of_merged_pieces(env):
+    window = env.window
+    widget = window.calibrationTab
+    noise_info = window.manager.workspace.info.noise_tab
+    noise_info.skip = True
+    first = _file_spectrum_info()
+    first.average_index = 0
+    first.scan_num = 2
+    second = _file_spectrum_info()
+    second.average_index = 1
+    second.scan_num = 3
+    noise_info.denoised_spectrum_infos = [first, second]
+    window.manager.workspace.data.raw_spectra.clear()
+    window.manager.workspace.data.raw_spectra.append(_spectrum())
+    window.manager.workspace.data.raw_spectra.append(_spectrum())
+
+    widget.calibrate(skip=True)
+
+    assert env.dialogs == []
+    info = window.manager.workspace.info.calibration_tab
+    assert len(info.calibrated_spectrum_infos) == 1
+    assert info.calibrated_spectrum_infos[0].scan_num == 5
+
+
 def test_calibration_records_noise_lod_tables(env):
     window = env.window
     widget = window.calibrationTab

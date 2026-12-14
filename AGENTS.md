@@ -44,6 +44,9 @@ the test command, running the app, UI code generation and packaging. Read it fir
   it keeps its own account of the workflow, for readers who do not read code
 - Every UI operation needs a visible control; implicit gestures (double-click
   magic, hotkey-only) are not allowed
+- Respect the existing UI layout and order: place new controls where their
+  related controls already sit, keep the surrounding order, and confirm the
+  exact position when it is ambiguous instead of inventing a new placement
 - Tab background work (`ui_task`/`background`, modes, error and abort contracts):
   see `docs/dev/ui-tasks.md`
 - Logging (level, TAG, what to log): see `docs/dev/logging.md`

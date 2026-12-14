@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta
 from enum import Enum
+from math import ceil
 from pathlib import Path as FilePath
-from typing import Dict, Iterable, List, Optional, Tuple, TypedDict, Union
+from typing import (Any, Dict, Iterable, List, Mapping, NamedTuple, Optional,
+                    Sequence, Tuple, TypedDict, Union)
 
 import numpy as np
 
@@ -13,6 +15,160 @@ from Orbitool.utils.readers import (DamagedScansByFile, SpectrumFilter,
 from ..spectrum import spectrum
 from .part_file import (generate_periods, generate_num_periods,
                         get_num_range_from_ranges)
+
+MATCHING_SETTING_ORDER = ("string", "polarity", "mass", "CiD", "scan")
+
+
+def scan_settings_text(filter: Mapping[str, str]) -> str:
+    """Display text for a Spectrum's effective filter: `key=value` joined by ` + `,
+    or the full filter string for `whole scan filter` (no SID extraction)."""
+    if not filter:
+        return ""
+    if "string" in filter:
+        return str(filter["string"])
+    return " + ".join(f"{key}={filter[key]}"
+                      for key in MATCHING_SETTING_ORDER if key in filter)
+
+
+def _effective_filter(base_filter: Mapping[str, str],
+                      matching_settings: Sequence[str],
+                      settings: Tuple[Any, ...]) -> Dict[str, str]:
+    effective = dict(base_filter)
+    for key, value in zip(matching_settings, settings):
+        effective[key] = value
+    return effective
+
+
+def _scan_keys(base_filter: Mapping[str, str],
+               matching_settings: Sequence[str]) -> Tuple[str, ...]:
+    return tuple(dict.fromkeys([*base_filter.keys(), *matching_settings]))
+
+
+def _scan_passes(scan_filter: Mapping[str, str], stats, base_filter,
+                 stats_filter) -> bool:
+    if not spectrum_filter.filter_match(scan_filter, base_filter):
+        return False
+    if stats_filter and not spectrum_filter.stats_match(stats, stats_filter):
+        return False
+    return True
+
+
+class _ScanRecord(NamedTuple):
+    path_index: int
+    time: datetime
+    settings: Tuple[Any, ...]
+    passes: bool
+
+
+class SplitPreviewRow(NamedTuple):
+    settings: Dict[str, str]
+    scan_num: int
+    spectrum_num: int
+
+
+def _close_handler(handler):
+    close = getattr(handler, "close", None)
+    if close is not None:
+        close()
+
+
+def _count_matching_scans(handler, start: datetime, end: datetime,
+                          base_filter, stats_filter) -> int:
+    iterate = getattr(handler, "iter_scan_headers", None)
+    if iterate is None:
+        return -1
+    keys = tuple(base_filter.keys())
+    count = 0
+    for _, scan_filter, stats in iterate(
+            start, end, keys, bool(stats_filter)):
+        if _scan_passes(scan_filter, stats, base_filter, stats_filter):
+            count += 1
+    return count
+
+
+def _iter_path_scans(paths: List["Path"], start: datetime, end: datetime,
+                     keys: Tuple[str, ...], with_stats: bool,
+                     base_filter, stats_filter,
+                     matching_settings: Sequence[str]) -> Iterable[_ScanRecord]:
+    for path_index, path in enumerate(paths):
+        handler = path.getFileHandler()
+        try:
+            for time, scan_filter, stats in handler.iter_scan_headers(
+                    start, end, keys, with_stats):
+                settings = tuple(scan_filter.get(key)
+                                 for key in matching_settings)
+                yield _ScanRecord(
+                    path_index, time, settings,
+                    _scan_passes(scan_filter, stats,
+                                 base_filter, stats_filter))
+        finally:
+            _close_handler(handler)
+
+
+def _all_path_scans(paths: List["Path"], base_filter, stats_filter,
+                    matching_settings: Sequence[str]) -> List[_ScanRecord]:
+    keys = _scan_keys(base_filter, matching_settings)
+    with_stats = bool(stats_filter)
+    records: List[_ScanRecord] = []
+    for path_index, path in enumerate(paths):
+        handler = path.getFileHandler()
+        try:
+            start = getattr(handler, "startDatetime", datetime.min)
+            end = getattr(handler, "endDatetime", datetime.max)
+            for time, scan_filter, stats in handler.iter_scan_headers(
+                    start, end, keys, with_stats):
+                settings = tuple(scan_filter.get(key)
+                                 for key in matching_settings)
+                records.append(_ScanRecord(
+                    path_index, time, settings,
+                    _scan_passes(scan_filter, stats,
+                                 base_filter, stats_filter)))
+        finally:
+            _close_handler(handler)
+    return records
+
+
+def _group_runs(records) -> List[Tuple[Tuple[Any, ...], List[_ScanRecord]]]:
+    runs = []
+    for record in records:
+        if not runs or runs[-1][0] != record.settings:
+            runs.append((record.settings, [record]))
+        else:
+            runs[-1][1].append(record)
+    return runs
+
+
+def _collect_period_scans(paths: List["Path"], periods: List["PeriodItem"],
+                          base_filter, stats_filter,
+                          matching_settings: Sequence[str]):
+    keys = _scan_keys(base_filter, matching_settings)
+    with_stats = bool(stats_filter)
+    buckets: List[List[_ScanRecord]] = [[] for _ in periods]
+    intersects = [False] * len(periods)
+    for path_index, path in enumerate(paths):
+        handler = path.getFileHandler()
+        try:
+            file_start = getattr(handler, "startDatetime", None)
+            file_end = getattr(handler, "endDatetime", None)
+            for period_index, period in enumerate(periods):
+                if not period.use_time():
+                    continue
+                if file_start is not None and file_end is not None:
+                    if not (period.start_time < file_end
+                            and period.end_time > file_start):
+                        continue
+                intersects[period_index] = True
+                for time, scan_filter, stats in handler.iter_scan_headers(
+                        period.start_time, period.end_time, keys, with_stats):
+                    settings = tuple(scan_filter.get(key)
+                                     for key in matching_settings)
+                    buckets[period_index].append(_ScanRecord(
+                        path_index, time, settings,
+                        _scan_passes(scan_filter, stats,
+                                     base_filter, stats_filter)))
+        finally:
+            _close_handler(handler)
+    return buckets, intersects
 
 
 class PATH_TYPE(str, Enum):
@@ -155,7 +311,13 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
     average_index: int
 
     @classmethod
-    def infosFromNumInterval(cls, paths: List[Path], N: int, filter, stats_filter, timeRange):
+    def infosFromNumInterval(cls, paths: List[Path], N: int, filter, stats_filter,
+                             timeRange, matching_settings: Sequence[str] = ()):
+        matching_settings = tuple(matching_settings)
+        if matching_settings:
+            return cls._infosFromNumIntervalMatching(
+                paths, N, filter or {}, stats_filter or {}, timeRange,
+                matching_settings)
         start_scan_num, stop_scan_num, total_scan_num = get_num_range_from_ranges(
             (p.getFileHandler() for p in paths), timeRange)
         periods = [PeriodItem(
@@ -164,14 +326,132 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
         return cls.infosFromPeriods(paths, filter, stats_filter, periods)
 
     @classmethod
-    def infosFromTimeInterval(cls, paths: List[Path], interval: timedelta, filter, stats_filter, timeRange):
+    def infosFromTimeInterval(cls, paths: List[Path], interval: timedelta, filter,
+                              stats_filter, timeRange,
+                              matching_settings: Sequence[str] = ()):
         periods = [PeriodItem(
             start_time=s, end_time=e
         ) for s, e in generate_periods(timeRange[0], timeRange[1], interval)]
-        return cls.infosFromPeriods(paths, filter, stats_filter, periods)
+        return cls.infosFromPeriods(
+            paths, filter, stats_filter, periods, matching_settings)
 
     @classmethod
-    def infosFromPeriods(cls, paths: List[Path], filter, stats_filter, periods: List[PeriodItem]):
+    def _append_pieces(cls, results, paths, base_filter, stats_filter,
+                       matching_settings, settings, start, end, records):
+        effective = _effective_filter(base_filter, matching_settings, settings)
+        counts: Dict[int, int] = {}
+        for record in records:
+            counts[record.path_index] = counts.get(record.path_index, 0) + 1
+        for average_index, path_index in enumerate(sorted(counts)):
+            results.append(cls(
+                start_time=start, end_time=end,
+                scan_num=counts[path_index],
+                path=paths[path_index].path, filter=effective,
+                stats_filter=stats_filter, average_index=average_index))
+
+    @classmethod
+    def _infosFromNumIntervalMatching(cls, paths: List[Path], N: int,
+                                      filter, stats_filter, timeRange,
+                                      matching_settings: Sequence[str]):
+        filter = filter or {}
+        stats_filter = stats_filter or {}
+        assert N > 0
+        results: List[cls] = []
+        keys = _scan_keys(filter, matching_settings)
+        with_stats = bool(stats_filter)
+
+        def emit_chunk(settings, chunk):
+            if chunk:
+                cls._append_pieces(
+                    results, paths, filter, stats_filter, matching_settings,
+                    settings, chunk[0].time, chunk[-1].time, chunk)
+
+        current_settings: Optional[Tuple[Any, ...]] = None
+        current_chunk: List[_ScanRecord] = []
+        for record in _iter_path_scans(
+                paths, timeRange[0], timeRange[1], keys, with_stats,
+                filter, stats_filter, matching_settings):
+            if current_settings is None or record.settings != current_settings:
+                if current_settings is not None:
+                    emit_chunk(current_settings, current_chunk)
+                current_settings = record.settings
+                current_chunk = []
+            if record.passes:
+                current_chunk.append(record)
+                if len(current_chunk) >= N:
+                    emit_chunk(current_settings, current_chunk)
+                    current_chunk = []
+        if current_settings is not None:
+            emit_chunk(current_settings, current_chunk)
+        return results, 0
+
+    @classmethod
+    def _infosFromTimePeriodsMatching(cls, paths: List[Path], filter,
+                                      stats_filter, periods: List[PeriodItem],
+                                      matching_settings: Sequence[str]):
+        filter = filter or {}
+        stats_filter = stats_filter or {}
+        results: List[cls] = []
+        dropped = 0
+        period_scans, intersects = _collect_period_scans(
+            paths, periods, filter, stats_filter, matching_settings)
+        for period, records, hit in zip(periods, period_scans, intersects):
+            surviving = []
+            for settings, run_records in _group_runs(records):
+                passing = [record for record in run_records if record.passes]
+                if passing:
+                    surviving.append((settings, run_records[0].time, passing))
+            if not surviving:
+                if hit:
+                    dropped += 1
+                continue
+            if len(surviving) == 1:
+                bounds = [(period.start_time, period.end_time)]
+            else:
+                bounds = []
+                for index, (_, first_time, _) in enumerate(surviving):
+                    start = period.start_time if index == 0 else first_time
+                    end = (period.end_time if index == len(surviving) - 1
+                           else surviving[index + 1][1])
+                    bounds.append((start, end))
+            for (settings, _, passing), (start, end) in zip(surviving, bounds):
+                cls._append_pieces(
+                    results, paths, filter, stats_filter, matching_settings,
+                    settings, start, end, passing)
+        return results, dropped
+
+    @classmethod
+    def _infosFromNumPeriodsMatching(cls, paths: List[Path], filter,
+                                     stats_filter, periods: List[PeriodItem],
+                                     matching_settings: Sequence[str]):
+        filter = filter or {}
+        stats_filter = stats_filter or {}
+        records = _all_path_scans(
+            paths, filter, stats_filter, matching_settings)
+        results: List[cls] = []
+        dropped = 0
+        for period in periods:
+            selected = records[period.start_num:period.stop_num]
+            if not selected:
+                continue
+            surviving = []
+            for settings, run_records in _group_runs(selected):
+                passing = [record for record in run_records if record.passes]
+                if passing:
+                    surviving.append((settings, passing))
+            if not surviving:
+                dropped += 1
+                continue
+            for settings, passing in surviving:
+                cls._append_pieces(
+                    results, paths, filter, stats_filter, matching_settings,
+                    settings, passing[0].time, passing[-1].time, passing)
+        return results, dropped
+
+    @classmethod
+    def infosFromPeriods(cls, paths: List[Path], filter, stats_filter,
+                         periods: List[PeriodItem],
+                         matching_settings: Sequence[str] = ()):
         """Windows for every period a file covers, and how many periods were dropped.
 
         A window is kept even when only some of its scans pass the filters: it still
@@ -182,7 +462,24 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
 
         `average_index` numbers a period's kept pieces from 0, so a period whose first
         file was dropped still reads as the start of its row.
+
+        When `matching_settings` is non-empty, scans are split into Setting runs by
+        those fields and each surviving run becomes its own Spectrum with its own
+        sub-range and effective filter.
         """
+        matching_settings = tuple(matching_settings)
+        if matching_settings:
+            if all(period.use_time() for period in periods):
+                return cls._infosFromTimePeriodsMatching(
+                    paths, filter, stats_filter, periods, matching_settings)
+            if all(not period.use_time() for period in periods):
+                return cls._infosFromNumPeriodsMatching(
+                    paths, filter, stats_filter, periods, matching_settings)
+            raise ValueError(
+                "cannot mix time and scan-number periods with matching settings")
+
+        filter = filter or {}
+        stats_filter = stats_filter or {}
         results: List[cls] = []
         dropped = 0
 
@@ -238,9 +535,14 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
                 if generate_flag:
                     if handler.has_spectrum_in_time_range(
                             time_range[0], time_range[1], filter, stats_filter):
+                        count = _count_matching_scans(
+                            handler, time_range[0], time_range[1],
+                            filter, stats_filter)
                         info = cls(
-                            start_time=time_range[0], end_time=time_range[1], path=path.path,
-                            filter=filter, stats_filter=stats_filter, average_index=kept_in_period)
+                            start_time=time_range[0], end_time=time_range[1],
+                            scan_num=count, path=path.path,
+                            filter=filter, stats_filter=stats_filter,
+                            average_index=kept_in_period)
                         results.append(info)
                         kept_in_period += 1
                     else:
@@ -280,7 +582,8 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
                     time = creationTime + handler.getSpectrumRetentionTime(i)
                     info = cls(
                         start_time=time - delta_time, end_time=time + delta_time,
-                        path=path.path, filter=filter, stats_filter=stats_filter, average_index=0)
+                        scan_num=1, path=path.path, filter=filter,
+                        stats_filter=stats_filter, average_index=0)
                     info_list.append(info)
         return info_list, 0
 
@@ -323,6 +626,96 @@ class FileSpectrumInfo(spectrum.SpectrumInfo):
         minutes = min(self.end_time, reader.endDatetime) - \
             max(self.start_time, reader.startDatetime)
         return (mz, intensity, minutes.total_seconds() / 60), LastReader(path=self.path, reader=reader)
+
+
+def preview_matching_settings(
+        paths: List[Path], filter, stats_filter,
+        matching_settings: Sequence[str], *, mode: str,
+        time_range=None, interval: Optional[timedelta] = None,
+        N: Optional[int] = None,
+        periods: Optional[List[PeriodItem]] = None) -> List[SplitPreviewRow]:
+    """Discovered matching-setting combinations with scan and Spectrum counts.
+
+    Time mode counts surviving Period/boundary segments per combination; scan-count
+    mode sums `ceil(passing scans in run / N)` over Setting runs.
+    """
+    matching_settings = tuple(matching_settings)
+    if not matching_settings:
+        return []
+    filter = filter or {}
+    stats_filter = stats_filter or {}
+    combos: Dict[Tuple[Any, ...], List[Any]] = {}
+
+    def entry(settings):
+        item = combos.get(settings)
+        if item is None:
+            item = [{key: value for key, value
+                     in zip(matching_settings, settings)}, 0, 0]
+            combos[settings] = item
+        return item
+
+    if mode == "count":
+        if N is None or N <= 0:
+            raise ValueError("scan-count preview needs N > 0")
+        keys = _scan_keys(filter, matching_settings)
+        with_stats = bool(stats_filter)
+        current_settings = None
+        passing_count = 0
+
+        def flush():
+            nonlocal current_settings, passing_count
+            if current_settings is None:
+                return
+            item = entry(current_settings)
+            item[1] += passing_count
+            if passing_count:
+                item[2] += ceil(passing_count / N)
+            current_settings = None
+            passing_count = 0
+
+        for record in _iter_path_scans(
+                paths, time_range[0], time_range[1], keys, with_stats,
+                filter, stats_filter, matching_settings):
+            if current_settings is None or record.settings != current_settings:
+                flush()
+                current_settings = record.settings
+            if record.passes:
+                passing_count += 1
+        flush()
+    else:
+        if periods is None:
+            if time_range is None or interval is None:
+                raise ValueError("time preview needs periods or time_range and interval")
+            if time_range[0] >= time_range[1] or interval <= timedelta(0):
+                periods = []
+            else:
+                periods = [PeriodItem(start_time=s, end_time=e)
+                           for s, e in generate_periods(
+                               time_range[0], time_range[1], interval)]
+
+        def count_period(records):
+            for settings, run_records in _group_runs(records):
+                item = entry(settings)
+                passing = [record for record in run_records if record.passes]
+                if not passing:
+                    continue
+                item[1] += len(passing)
+                item[2] += 1
+
+        time_periods = [period for period in periods if period.use_time()]
+        if time_periods:
+            period_scans, _ = _collect_period_scans(
+                paths, time_periods, filter, stats_filter, matching_settings)
+            for records in period_scans:
+                count_period(records)
+        num_periods = [period for period in periods if not period.use_time()]
+        if num_periods:
+            all_records = _all_path_scans(
+                paths, filter, stats_filter, matching_settings)
+            for period in num_periods:
+                count_period(all_records[period.start_num:period.stop_num])
+    return [SplitPreviewRow(settings, scans, spectra)
+            for settings, scans, spectra in combos.values()]
 
 
 class LastReader(TypedDict):

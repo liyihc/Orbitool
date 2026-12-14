@@ -42,12 +42,41 @@ The **Average** group defines how spectra are binned:
 
 - **every … period(s)** — average by collection-time window. The duration field
   accepts values like `1000s`, `10m5s`, `1h`, `2h5m`.
-- **every … spectra** — average by scan number. Only scans whose charge matches
-  the selected polarity are counted, so a 40-scan window covering 20 positive
-  and 20 negative spectra still averages just the 20 positive ones.
+- **every … spectra** — average by scan number. With **Average separately by**
+  enabled, only scans that pass the **Spectrum filters** are counted inside each
+  setting run, in blocks of N; a final shorter block is kept and a block never
+  crosses a setting boundary. This changes results compared with earlier builds
+  when a Spectrum filter removes scans. With no matching setting checked, the
+  existing global scan grid is unchanged.
 - **custom** — adjust a single period's borders, or change all periods at once.
   You can export the periods as a CSV, edit it, and import it back. (Generating
   periods by number is marked "coming soon".)
+
+### Average separately by
+
+**Average separately by** keeps scans with different acquisition settings out
+of the same averaged Spectrum. The setting values are read from the scans;
+nothing is entered by hand. Check one or more of `whole scan filter`,
+`polarity`, `mass`, `CiD` and `scan mode / data`; checked fields are combined
+with AND. `whole scan filter` uses the complete scan filter string (it does not
+extract `sid`) and disables the individual fields while checked. Leave every
+box unchecked to keep the previous averaging behaviour; the group is disabled
+when **Average** is off.
+
+A **Setting run** is a maximal contiguous sequence of scans with the same
+checked setting values, even across `.RAW` files. In the **every … period(s)**
+mode a period that crosses a setting boundary is split into one Spectrum per
+surviving setting run, with adjacent start/end sub-ranges in time order; a
+period with only one surviving run keeps the period's own bounds. In the
+**every … spectra** mode each setting run is cut into blocks of N scans that
+pass the Spectrum filters. A period with no surviving scan is dropped as an
+empty period.
+
+The read-only table below the imported-files table lists every distinct full
+scan filter string found in the current time range. It shows the whole string
+together with its parsed polarity, mass range, CiD and scan mode / data, then
+the number of scans with those settings, before the Spectrum filters narrow
+them. It does not depend on the **Average separately by** checkboxes.
 
 The **Use time range** box limits the source window: set **from**/**to**,
 tick **auto**, or **adjust to selected files**.

@@ -118,7 +118,9 @@
     </layout>
    </item>
    <item>
-    <widget class="QTableWidget" name="tableWidget">
+    <layout class="QVBoxLayout" name="verticalLayout_fileAndSettings">
+     <item>
+      <widget class="QTableWidget" name="tableWidget">
      <property name="sizeAdjustPolicy">
       <enum>QAbstractScrollArea::AdjustIgnored</enum>
      </property>
@@ -174,7 +176,55 @@
        <string>Path</string>
       </property>
      </column>
-    </widget>
+      </widget>
+     </item>
+     <item>
+      <widget class="QTableWidget" name="scanSettingsPreviewTableWidget">
+       <property name="maximumSize">
+        <size>
+         <width>16777215</width>
+         <height>160</height>
+        </size>
+       </property>
+       <property name="editTriggers">
+        <set>QAbstractItemView::NoEditTriggers</set>
+       </property>
+       <attribute name="horizontalHeaderStretchLastSection">
+        <bool>true</bool>
+       </attribute>
+       <column>
+        <property name="text">
+         <string>scan filter</string>
+        </property>
+       </column>
+       <column>
+        <property name="text">
+         <string>polarity</string>
+        </property>
+       </column>
+       <column>
+        <property name="text">
+         <string>mass</string>
+        </property>
+       </column>
+       <column>
+        <property name="text">
+         <string>CiD</string>
+        </property>
+       </column>
+       <column>
+        <property name="text">
+         <string>scan mode / data</string>
+        </property>
+       </column>
+       <column>
+        <property name="text">
+         <string>Scans</string>
+        </property>
+       </column>
+      </widget>
+     </item>
+    </layout>
    </item>
    <item>
     <layout class="QVBoxLayout" name="verticalLayout_6">
@@ -719,6 +769,74 @@
                  </widget>
                 </item>
                </layout>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QGroupBox" name="averageSeparatelyGroupBox">
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+             <property name="toolTip">
+              <string>Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.</string>
+             </property>
+             <property name="title">
+              <string>Average separately by</string>
+             </property>
+             <layout class="QGridLayout" name="gridLayout_averageSeparately">
+              <item row="0" column="0">
+               <widget class="QCheckBox" name="wholeScanFilterCheckBox">
+                <property name="toolTip">
+                 <string>Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.</string>
+                </property>
+                <property name="text">
+                 <string>whole scan filter</string>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QCheckBox" name="polarityCheckBox">
+                <property name="toolTip">
+                 <string>Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.</string>
+                </property>
+                <property name="text">
+                 <string>polarity</string>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="0">
+               <widget class="QCheckBox" name="massCheckBox">
+                <property name="toolTip">
+                 <string>Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.</string>
+                </property>
+                <property name="text">
+                 <string>mass</string>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QCheckBox" name="CiDCheckBox">
+                <property name="toolTip">
+                 <string>Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.</string>
+                </property>
+                <property name="text">
+                 <string>CiD</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QCheckBox" name="scanModeCheckBox">
+                <property name="toolTip">
+                 <string>Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.</string>
+                </property>
+                <property name="text">
+                 <string>scan mode / data</string>
+                </property>
+               </widget>
               </item>
              </layout>
             </widget>

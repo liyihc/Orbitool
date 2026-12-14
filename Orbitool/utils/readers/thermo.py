@@ -246,6 +246,37 @@ class File:
         """
         return list(self.rawfile.GetFilters())
 
+    def iter_scan_headers(self, start: datetime, end: datetime,
+                          keys: Optional[Tuple[str, ...]] = None,
+                          with_stats: bool = False):
+        """Yield `(datetime, filter, stats)` for each scan in `[start, end]`.
+
+        `keys` restricts filter conversion to the fields the build compares;
+        `stats` is only read when `with_stats` is true. The scan range is resolved
+        exactly like `getAveragedSpectrumInTimeRange`, so a header pass cannot
+        disagree with the read that follows.
+        """
+        start_num, stop_num = self.datetimeRange2ScanNumRange((start, end))
+        if start_num >= stop_num:
+            return
+        if keys is None:
+            keys = spectrum_filter.filter_headers
+        keys = tuple(keys)
+        filters = self.distinctFilters
+        single = len(filters) == 1
+        single_filter = (to_spectrum_filter(filters[0], keys)
+                         if single else None)
+        for scan_num in range(start_num, stop_num):
+            if single:
+                scan_filter = single_filter
+            else:
+                scan_filter = to_spectrum_filter(
+                    self.rawfile.GetFilterForScanNumber(
+                        self.getRawScanNum(scan_num)), keys)
+            stats = (to_spectrum_stats(self.rawfile.GetScanStatsForScanNumber(
+                self.getRawScanNum(scan_num))) if with_stats else None)
+            yield self.getSpectrumDatetime(scan_num), scan_filter, stats
+
     def has_spectrum_in_time_range(self, start: datetime, end: datetime,
                                    filter: SpectrumFilter,
                                    stats_filter: StatsFilters) -> bool:

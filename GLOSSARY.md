@@ -40,11 +40,27 @@ _Avoid_: unreadable file (only one of the reasons), failed file
 
 ## Spectra
 
+**Period**:
+One step of the averaging grid: a time interval (time mode) or a block of N
+scans within a setting run (scan-count mode). A time-mode period can contain
+several setting runs.
+_Avoid_: window, bin
+
 **Spectrum** (Spectra List):
-One averaging period over one or more `.RAW` files: the unit the Spectra List
-lists as a row and the later tabs read. Its start and end times are the
-period's, even when the spectrum filter leaves only some of its scans.
-_Avoid_: averaged scan, spectrum window
+One averaged spectrum: the scans of one setting run within one period, over
+one or more `.RAW` files. Its start and end times are its own range, not the
+whole period's when a period is split by setting.
+_Avoid_: averaged scan, spectrum window, group
+
+**Matching setting**:
+A scan filter field the user selects so that scans differing in it are
+averaged separately. Its values are read from the scans, never entered.
+_Avoid_: group key, split key, filter
+
+**Setting run**:
+A maximal contiguous sequence of scans with the same values for every
+matching setting.
+_Avoid_: segment (Peak Fit), group, block
 
 **Spectrum filter**:
 A scan-level condition on a scan's filter fields (`string`, `polarity`, `mass`,
@@ -53,11 +69,11 @@ an average. It is recorded when the list is built and applied when a spectrum
 is read.
 _Avoid_: scan filter
 
-**Empty window**:
-An averaging period with no scan left after the spectrum filters. It is
+**Empty period**:
+A period with no scan left after the spectrum filters. It is
 dropped when a list is built, so a rebuild never lists it.
-_Avoid_: empty spectrum (that is a spectrum that failed to read, reported
-separately)
+_Avoid_: empty window, empty spectrum (that is a spectrum that failed to read,
+reported separately)
 
 ## Processing
 

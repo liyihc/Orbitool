@@ -14,6 +14,18 @@ after** chooses which stage to list: **File tab** (the averaged windows) or
 **Calibrate tab** (the calibrated spectra). **Select spectra** / **All
 spectra** (both in the **Export** group) export them.
 
+When **Average separately by** is active on the Files tab, the list gains a
+**Scan settings** column: one setting is shown as `key=value`, several are
+joined with ` + `, and `whole scan filter` shows the full scan filter string
+(truncated in the cell, full in the tooltip). **Scan settings** in the
+**Export** group writes one CSV table with one row per currently displayed
+Spectrum in display order; it works on both the File tab and the Calibrate tab.
+Columns are `start_time`, `end_time`, `Scan settings`, `scan filter`, `scan_num`
+and `source files`; `scan filter` is the full string when `whole scan filter`
+was matched, and `scan_num` is blank for old workspaces that do not record it.
+On the Calibrate tab rows are matched back to the File tab by time range and
+order, so rows dropped by calibration are left out of the export.
+
 **Noise results** (Calibrate tab only) exports the per-spectrum noise/LOD table
 recorded during calibration — one `noise_results <time range>.csv` per calibrated
 spectrum, columns `formula, mass, noise, LOD`. It is disabled until the

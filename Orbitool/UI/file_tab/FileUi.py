@@ -72,6 +72,8 @@ class Ui_Form(object):
 
         self.horizontalLayout.addLayout(self.verticalLayout_5)
 
+        self.verticalLayout_fileAndSettings = QVBoxLayout()
+        self.verticalLayout_fileAndSettings.setObjectName(u"verticalLayout_fileAndSettings")
         self.tableWidget = QTableWidget(Form)
         if (self.tableWidget.columnCount() < 5):
             self.tableWidget.setColumnCount(5)
@@ -97,7 +99,32 @@ class Ui_Form(object):
         self.tableWidget.horizontalHeader().setDefaultSectionSize(150)
         self.tableWidget.horizontalHeader().setStretchLastSection(True)
 
-        self.horizontalLayout.addWidget(self.tableWidget)
+        self.verticalLayout_fileAndSettings.addWidget(self.tableWidget)
+
+        self.scanSettingsPreviewTableWidget = QTableWidget(Form)
+        if (self.scanSettingsPreviewTableWidget.columnCount() < 6):
+            self.scanSettingsPreviewTableWidget.setColumnCount(6)
+        __qtablewidgetitem5 = QTableWidgetItem()
+        self.scanSettingsPreviewTableWidget.setHorizontalHeaderItem(0, __qtablewidgetitem5)
+        __qtablewidgetitem6 = QTableWidgetItem()
+        self.scanSettingsPreviewTableWidget.setHorizontalHeaderItem(1, __qtablewidgetitem6)
+        __qtablewidgetitem7 = QTableWidgetItem()
+        self.scanSettingsPreviewTableWidget.setHorizontalHeaderItem(2, __qtablewidgetitem7)
+        __qtablewidgetitem8 = QTableWidgetItem()
+        self.scanSettingsPreviewTableWidget.setHorizontalHeaderItem(3, __qtablewidgetitem8)
+        __qtablewidgetitem9 = QTableWidgetItem()
+        self.scanSettingsPreviewTableWidget.setHorizontalHeaderItem(4, __qtablewidgetitem9)
+        __qtablewidgetitem10 = QTableWidgetItem()
+        self.scanSettingsPreviewTableWidget.setHorizontalHeaderItem(5, __qtablewidgetitem10)
+        self.scanSettingsPreviewTableWidget.setObjectName(u"scanSettingsPreviewTableWidget")
+        self.scanSettingsPreviewTableWidget.setMaximumSize(QSize(16777215, 160))
+        self.scanSettingsPreviewTableWidget.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.scanSettingsPreviewTableWidget.horizontalHeader().setStretchLastSection(True)
+
+        self.verticalLayout_fileAndSettings.addWidget(self.scanSettingsPreviewTableWidget)
+
+
+        self.horizontalLayout.addLayout(self.verticalLayout_fileAndSettings)
 
         self.verticalLayout_6 = QVBoxLayout()
         self.verticalLayout_6.setObjectName(u"verticalLayout_6")
@@ -266,12 +293,12 @@ class Ui_Form(object):
         self.filterTableWidget = QTableWidget(self.groupBox_6)
         if (self.filterTableWidget.columnCount() < 3):
             self.filterTableWidget.setColumnCount(3)
-        __qtablewidgetitem5 = QTableWidgetItem()
-        self.filterTableWidget.setHorizontalHeaderItem(0, __qtablewidgetitem5)
-        __qtablewidgetitem6 = QTableWidgetItem()
-        self.filterTableWidget.setHorizontalHeaderItem(1, __qtablewidgetitem6)
-        __qtablewidgetitem7 = QTableWidgetItem()
-        self.filterTableWidget.setHorizontalHeaderItem(2, __qtablewidgetitem7)
+        __qtablewidgetitem11 = QTableWidgetItem()
+        self.filterTableWidget.setHorizontalHeaderItem(0, __qtablewidgetitem11)
+        __qtablewidgetitem12 = QTableWidgetItem()
+        self.filterTableWidget.setHorizontalHeaderItem(1, __qtablewidgetitem12)
+        __qtablewidgetitem13 = QTableWidgetItem()
+        self.filterTableWidget.setHorizontalHeaderItem(2, __qtablewidgetitem13)
         self.filterTableWidget.setObjectName(u"filterTableWidget")
         self.filterTableWidget.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.filterTableWidget.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -344,6 +371,40 @@ class Ui_Form(object):
 
 
         self.verticalLayout_3.addWidget(self.groupBox_6)
+
+        self.averageSeparatelyGroupBox = QGroupBox(self.scrollAreaWidgetContents)
+        self.averageSeparatelyGroupBox.setObjectName(u"averageSeparatelyGroupBox")
+        sizePolicy1.setHeightForWidth(self.averageSeparatelyGroupBox.sizePolicy().hasHeightForWidth())
+        self.averageSeparatelyGroupBox.setSizePolicy(sizePolicy1)
+        self.gridLayout_averageSeparately = QGridLayout(self.averageSeparatelyGroupBox)
+        self.gridLayout_averageSeparately.setObjectName(u"gridLayout_averageSeparately")
+        self.wholeScanFilterCheckBox = QCheckBox(self.averageSeparatelyGroupBox)
+        self.wholeScanFilterCheckBox.setObjectName(u"wholeScanFilterCheckBox")
+
+        self.gridLayout_averageSeparately.addWidget(self.wholeScanFilterCheckBox, 0, 0, 1, 1)
+
+        self.polarityCheckBox = QCheckBox(self.averageSeparatelyGroupBox)
+        self.polarityCheckBox.setObjectName(u"polarityCheckBox")
+
+        self.gridLayout_averageSeparately.addWidget(self.polarityCheckBox, 0, 1, 1, 1)
+
+        self.massCheckBox = QCheckBox(self.averageSeparatelyGroupBox)
+        self.massCheckBox.setObjectName(u"massCheckBox")
+
+        self.gridLayout_averageSeparately.addWidget(self.massCheckBox, 1, 0, 1, 1)
+
+        self.CiDCheckBox = QCheckBox(self.averageSeparatelyGroupBox)
+        self.CiDCheckBox.setObjectName(u"CiDCheckBox")
+
+        self.gridLayout_averageSeparately.addWidget(self.CiDCheckBox, 1, 1, 1, 1)
+
+        self.scanModeCheckBox = QCheckBox(self.averageSeparatelyGroupBox)
+        self.scanModeCheckBox.setObjectName(u"scanModeCheckBox")
+
+        self.gridLayout_averageSeparately.addWidget(self.scanModeCheckBox, 2, 0, 1, 1)
+
+
+        self.verticalLayout_3.addWidget(self.averageSeparatelyGroupBox)
 
         self.verticalSpacer_2 = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
@@ -446,6 +507,18 @@ class Ui_Form(object):
         ___qtablewidgetitem3.setText(QCoreApplication.translate("Form", u"Scan num", None))
         ___qtablewidgetitem4 = self.tableWidget.horizontalHeaderItem(4)
         ___qtablewidgetitem4.setText(QCoreApplication.translate("Form", u"Path", None))
+        ___qtablewidgetitem5 = self.scanSettingsPreviewTableWidget.horizontalHeaderItem(0)
+        ___qtablewidgetitem5.setText(QCoreApplication.translate("Form", u"scan filter", None))
+        ___qtablewidgetitem6 = self.scanSettingsPreviewTableWidget.horizontalHeaderItem(1)
+        ___qtablewidgetitem6.setText(QCoreApplication.translate("Form", u"polarity", None))
+        ___qtablewidgetitem7 = self.scanSettingsPreviewTableWidget.horizontalHeaderItem(2)
+        ___qtablewidgetitem7.setText(QCoreApplication.translate("Form", u"mass", None))
+        ___qtablewidgetitem8 = self.scanSettingsPreviewTableWidget.horizontalHeaderItem(3)
+        ___qtablewidgetitem8.setText(QCoreApplication.translate("Form", u"CiD", None))
+        ___qtablewidgetitem9 = self.scanSettingsPreviewTableWidget.horizontalHeaderItem(4)
+        ___qtablewidgetitem9.setText(QCoreApplication.translate("Form", u"scan mode / data", None))
+        ___qtablewidgetitem10 = self.scanSettingsPreviewTableWidget.horizontalHeaderItem(5)
+        ___qtablewidgetitem10.setText(QCoreApplication.translate("Form", u"Scans", None))
         self.groupBox.setTitle(QCoreApplication.translate("Form", u"Use time range", None))
         self.label_7.setText(QCoreApplication.translate("Form", u"from", None))
         self.startDateTimeEdit.setDisplayFormat(QCoreApplication.translate("Form", u"yyyy/M/d H:mm:ss", None))
@@ -469,12 +542,12 @@ class Ui_Form(object):
         self.periodRadioButton.setText("")
         self.groupBox_6.setTitle(QCoreApplication.translate("Form", u"Spectrum filters", None))
         self.refreshFilterPushButton.setText(QCoreApplication.translate("Form", u"refresh filter", None))
-        ___qtablewidgetitem5 = self.filterTableWidget.horizontalHeaderItem(0)
-        ___qtablewidgetitem5.setText(QCoreApplication.translate("Form", u"property", None))
-        ___qtablewidgetitem6 = self.filterTableWidget.horizontalHeaderItem(1)
-        ___qtablewidgetitem6.setText(QCoreApplication.translate("Form", u"operator", None))
-        ___qtablewidgetitem7 = self.filterTableWidget.horizontalHeaderItem(2)
-        ___qtablewidgetitem7.setText(QCoreApplication.translate("Form", u"value", None))
+        ___qtablewidgetitem11 = self.filterTableWidget.horizontalHeaderItem(0)
+        ___qtablewidgetitem11.setText(QCoreApplication.translate("Form", u"property", None))
+        ___qtablewidgetitem12 = self.filterTableWidget.horizontalHeaderItem(1)
+        ___qtablewidgetitem12.setText(QCoreApplication.translate("Form", u"operator", None))
+        ___qtablewidgetitem13 = self.filterTableWidget.horizontalHeaderItem(2)
+        ___qtablewidgetitem13.setText(QCoreApplication.translate("Form", u"value", None))
         self.addFilterToolButton.setText(QCoreApplication.translate("Form", u"+", None))
 #if QT_CONFIG(shortcut)
         self.addFilterToolButton.setShortcut(QCoreApplication.translate("Form", u"+", None))
@@ -483,6 +556,30 @@ class Ui_Form(object):
 #if QT_CONFIG(shortcut)
         self.delFilterToolButton.setShortcut(QCoreApplication.translate("Form", u"Del", None))
 #endif // QT_CONFIG(shortcut)
+#if QT_CONFIG(tooltip)
+        self.averageSeparatelyGroupBox.setToolTip(QCoreApplication.translate("Form", u"Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.", None))
+#endif // QT_CONFIG(tooltip)
+        self.averageSeparatelyGroupBox.setTitle(QCoreApplication.translate("Form", u"Average separately by", None))
+#if QT_CONFIG(tooltip)
+        self.wholeScanFilterCheckBox.setToolTip(QCoreApplication.translate("Form", u"Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.", None))
+#endif // QT_CONFIG(tooltip)
+        self.wholeScanFilterCheckBox.setText(QCoreApplication.translate("Form", u"whole scan filter", None))
+#if QT_CONFIG(tooltip)
+        self.polarityCheckBox.setToolTip(QCoreApplication.translate("Form", u"Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.", None))
+#endif // QT_CONFIG(tooltip)
+        self.polarityCheckBox.setText(QCoreApplication.translate("Form", u"polarity", None))
+#if QT_CONFIG(tooltip)
+        self.massCheckBox.setToolTip(QCoreApplication.translate("Form", u"Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.", None))
+#endif // QT_CONFIG(tooltip)
+        self.massCheckBox.setText(QCoreApplication.translate("Form", u"mass", None))
+#if QT_CONFIG(tooltip)
+        self.CiDCheckBox.setToolTip(QCoreApplication.translate("Form", u"Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.", None))
+#endif // QT_CONFIG(tooltip)
+        self.CiDCheckBox.setText(QCoreApplication.translate("Form", u"CiD", None))
+#if QT_CONFIG(tooltip)
+        self.scanModeCheckBox.setToolTip(QCoreApplication.translate("Form", u"Scans whose checked settings differ are averaged separately. Values are read from the scans; leave all unchecked to average them together.", None))
+#endif // QT_CONFIG(tooltip)
+        self.scanModeCheckBox.setText(QCoreApplication.translate("Form", u"scan mode / data", None))
 #if QT_CONFIG(tooltip)
         self.rtolLabel.setToolTip(QCoreApplication.translate("Form", u"When averaging scans, peaks from different scans are merged only if their m/z agree within this \u00b1ppm.", None))
 #endif // QT_CONFIG(tooltip)

@@ -522,11 +522,33 @@ class CalibrateMergeDenoise(MultiProcess):
         infos = []
         noise_lod: List[CalibratedNoiseLOD] = []
 
+        def info_batches():
+            batch = []
+            for info in file.info.noise_tab.denoised_spectrum_infos:
+                if info.average_index:
+                    batch.append(info)
+                else:
+                    if batch:
+                        yield batch
+                    batch = [info]
+            if batch:
+                yield batch
+
+        batches = info_batches()
+
+        def batch_scan_num(batch) -> int:
+            values = [info.scan_num for info in batch]
+            if not values or any(value < 0 for value in values):
+                return -1
+            return sum(values)
+
         def it():
             for spectrum, rows in rets:
                 index = len(infos)
+                batch = next(batches, [])
                 infos.append(SpectrumInfo(
-                    start_time=spectrum.start_time, end_time=spectrum.end_time))
+                    start_time=spectrum.start_time, end_time=spectrum.end_time,
+                    scan_num=batch_scan_num(batch)))
                 for formula, mass, noise, lod in rows:
                     noise_lod.append(CalibratedNoiseLOD(
                         spectrum_index=index, formula=formula, mass=mass,

@@ -6,17 +6,39 @@ from typing import List, Literal, Optional, Union
 
 from PySide6 import QtCore, QtWidgets
 
-from Orbitool.models.file import FileSpectrumInfo
+from Orbitool.models.file import FileSpectrumInfo, scan_settings_text
 
 from .. import setting
 from . import SpectraListUi, utils
 from .manager import Manager, ui_task, background, progress
 from .utils import (TableUtils, get_tablewidget_selected_row, openfolder,
-                    set_header_sizes, showInfo, unique_export_subfolder,
-                    write_noise_lod_csv)
+                    savefile, set_header_sizes, showInfo,
+                    unique_export_subfolder, write_noise_lod_csv)
 
 FILE_TAB = 0
 CALIBRATE_TAB = 1
+SCAN_SETTINGS_COLUMN = 2
+SCAN_SETTINGS_MAX_CHARS = 60
+SCAN_SETTINGS_MATCHING_CHECKBOXES = {
+    "wholeScanFilterCheckBox": "string",
+    "polarityCheckBox": "polarity",
+    "massCheckBox": "mass",
+    "CiDCheckBox": "CiD",
+    "scanModeCheckBox": "scan",
+}
+
+
+def _sum_scan_num(values) -> int:
+    values = list(values)
+    if not values or any(value < 0 for value in values):
+        return -1
+    return sum(values)
+
+
+def _truncate_scan_settings(text: str) -> str:
+    if len(text) <= SCAN_SETTINGS_MAX_CHARS:
+        return text
+    return text[:SCAN_SETTINGS_MAX_CHARS - 3] + "..."
 
 
 class Widget(QtWidgets.QWidget):
@@ -44,6 +66,8 @@ class Widget(QtWidgets.QWidget):
             lambda: self.export("select"))
         ui.exportAllPushButton.clicked.connect(lambda: self.export("all"))
         ui.exportNoiseLODPushButton.clicked.connect(self.exportNoiseLOD)
+        ui.exportScanSettingsPushButton.clicked.connect(
+            self.exportScanSettings)
         self._update_export_noise_lod_enabled()
 
     def restore(self):
@@ -85,40 +109,122 @@ class Widget(QtWidgets.QWidget):
     def info(self):
         return self.manager.workspace.info.spectra_list
 
+    @staticmethod
+    def _file_groups(spectrum_infos: List[FileSpectrumInfo]):
+        groups = []
+        for index, info in enumerate(spectrum_infos):
+            if info.average_index == 0:
+                groups.append({
+                    "shown_index": index,
+                    "start_time": info.start_time,
+                    "end_time": info.end_time,
+                    "filter": dict(info.filter or {}),
+                    "pieces": [info],
+                })
+            elif groups:
+                group = groups[-1]
+                group["end_time"] = info.end_time
+                group["pieces"].append(info)
+        for group in groups:
+            group["scan_num"] = _sum_scan_num(
+                piece.scan_num for piece in group["pieces"])
+            paths = []
+            for piece in group["pieces"]:
+                if piece.path not in paths:
+                    paths.append(piece.path)
+            group["source_files"] = paths
+        return groups
+
+    def _base_filter_keys(self):
+        file_tab = self.manager.workspace.info.file_tab
+        return set(file_tab.getCastedUsedSpectrumFilters().keys())
+
+    @staticmethod
+    def _display_filter(filter_obj, selected_keys):
+        if not selected_keys:
+            return {}
+        return {key: value for key, value in filter_obj.items()
+                if key in selected_keys}
+
+    def _selected_matching_keys(self, groups):
+        file_tab = self.manager.workspace.info.file_tab
+        states = getattr(file_tab.ui_state, "states", {}) or {}
+        selected = set()
+        average_state = states.get("averageGroupBox", "checked")
+        if average_state != "unchecked":
+            if states.get("wholeScanFilterCheckBox") == "checked":
+                selected.add("string")
+            else:
+                for checkbox, key in SCAN_SETTINGS_MATCHING_CHECKBOXES.items():
+                    if key != "string" and states.get(checkbox) == "checked":
+                        selected.add(key)
+        base_keys = self._base_filter_keys()
+        for group in groups:
+            selected.update(set(group["filter"].keys()) - base_keys)
+        return selected
+
+    @staticmethod
+    def _map_calibrated_groups(infos, groups):
+        mapped = []
+        cursor = 0
+        for info in infos:
+            match = None
+            for index in range(cursor, len(groups)):
+                group = groups[index]
+                if (group["start_time"] == info.start_time
+                        and group["end_time"] == info.end_time):
+                    match = group
+                    cursor = index + 1
+                    break
+            mapped.append(match)
+        return mapped
+
+    def _set_scan_settings_item(self, row: int, text: str):
+        item = QtWidgets.QTableWidgetItem(_truncate_scan_settings(text))
+        item.setToolTip(text)
+        self.ui.tableWidget.setItem(row, SCAN_SETTINGS_COLUMN, item)
+
     def show_file_infos(self):
         tableWidget = self.ui.tableWidget
         spectrum_infos: List[FileSpectrumInfo] = self.manager.workspace.info.file_tab.spectrum_infos
+        groups = self._file_groups(spectrum_infos)
+        selected_keys = self._selected_matching_keys(groups)
+        active = bool(selected_keys)
+        tableWidget.setColumnHidden(SCAN_SETTINGS_COLUMN, not active)
+        self.info.shown_indexes = [group["shown_index"] for group in groups]
+        tableWidget.setRowCount(len(groups))
 
-        shown_indexes: List[int] = []
-        infos: List[FileSpectrumInfo] = []
-        ends: List[datetime] = []
-        for index, info in enumerate(spectrum_infos):
-            if info.average_index == 0:
-                shown_indexes.append(index)
-                infos.append(info)
-                ends.append(info.end_time)
-            else:
-                ends[-1] = info.end_time
-        self.info.shown_indexes = shown_indexes
-        tableWidget.setRowCount(len(infos))
-
-        for i, (info, end) in enumerate(zip(infos, ends)):
-            time_range = (setting.format_time(info.start_time),
-                          setting.format_time(end))
+        for i, group in enumerate(groups):
+            time_range = (setting.format_time(group["start_time"]),
+                          setting.format_time(group["end_time"]))
             for j, v in enumerate(time_range):
                 tableWidget.setItem(i, j, QtWidgets.QTableWidgetItem(v))
+            if active:
+                self._set_scan_settings_item(i, scan_settings_text(
+                    self._display_filter(group["filter"], selected_keys)))
         tableWidget.resizeColumnsToContents()
 
     def show_calibration_infos(self):
         tableWidget = self.ui.tableWidget
         infos = self.manager.workspace.info.calibration_tab.calibrated_spectrum_infos
+        groups = self._file_groups(
+            self.manager.workspace.info.file_tab.spectrum_infos)
+        selected_keys = self._selected_matching_keys(groups)
+        active = bool(selected_keys)
+        tableWidget.setColumnHidden(SCAN_SETTINGS_COLUMN, not active)
+        mapped = self._map_calibrated_groups(infos, groups)
         self.info.shown_indexes = list(range(len(infos)))
         tableWidget.setRowCount(len(infos))
-        for i, info in enumerate(infos):
+        for i, (info, group) in enumerate(zip(infos, mapped)):
             tableWidget.setItem(i, 0, QtWidgets.QTableWidgetItem(
                 setting.format_time(info.start_time)))
             tableWidget.setItem(i, 1, QtWidgets.QTableWidgetItem(
                 setting.format_time(info.end_time)))
+            if active:
+                text = (scan_settings_text(self._display_filter(
+                    group["filter"], selected_keys))
+                    if group is not None else "")
+                self._set_scan_settings_item(i, text)
         tableWidget.resizeColumnsToContents()
 
     def show_combobox_selection(self):
@@ -180,6 +286,60 @@ class Widget(QtWidgets.QWidget):
                     writer.writerows(zip(spectrum.mz, spectrum.intensity))
             os.startfile(folder)
         await background(func)
+
+    def _settings_export_row(self, start_time, end_time, group, scan_num,
+                             selected_keys):
+        filter_obj = group["filter"] if group is not None else {}
+        display_filter = (self._display_filter(filter_obj, selected_keys)
+                          if filter_obj else {})
+        settings = scan_settings_text(display_filter)
+        full_filter = display_filter.get("string", "") if display_filter else ""
+        source_files = "; ".join(group["source_files"]) if group is not None else ""
+        scan_num_text = "" if scan_num is None or scan_num < 0 else str(scan_num)
+        return [
+            setting.format_time(start_time),
+            setting.format_time(end_time),
+            settings,
+            full_filter,
+            scan_num_text,
+            source_files,
+        ]
+
+    def _scan_settings_rows(self, data):
+        info = self.manager.workspace.info
+        groups = self._file_groups(info.file_tab.spectrum_infos)
+        selected_keys = self._selected_matching_keys(groups)
+        rows = []
+        if data == FILE_TAB:
+            for group in groups:
+                rows.append(self._settings_export_row(
+                    group["start_time"], group["end_time"], group,
+                    group["scan_num"], selected_keys))
+        elif data == CALIBRATE_TAB:
+            infos = info.calibration_tab.calibrated_spectrum_infos
+            mapped = self._map_calibrated_groups(infos, groups)
+            for cal_info, group in zip(infos, mapped):
+                rows.append(self._settings_export_row(
+                    cal_info.start_time, cal_info.end_time, group,
+                    cal_info.scan_num, selected_keys))
+        return rows
+
+    @ui_task
+    async def exportScanSettings(self):
+        data = self.ui.comboBox.currentData()
+        ret, filename = savefile("Save scan settings", "CSV files(*.csv)")
+        if not ret or not filename:
+            return
+        rows = self._scan_settings_rows(data)
+
+        def func():
+            with open(filename, 'w', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow(["start_time", "end_time", "Scan settings",
+                                 "scan filter", "scan_num", "source files"])
+                writer.writerows(rows)
+
+        await background(func, "export scan settings")
 
     def _update_export_noise_lod_enabled(self):
         """The per-spectrum noise/LOD export only makes sense on the Calibrate

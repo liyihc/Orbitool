@@ -67,5 +67,7 @@ noise and LOD to `-1` to denoise only specific mass points.
 
 ## Does average-by-scan-number count both polarities?
 
-No. Averaging filters scans by the selected charge, so only scans matching the
-polarity are averaged. See [Files tab](file-tab.md#average).
+The **Spectrum filters** decide which scans are averaged. With **Average
+separately by** checked, scans passing the filters are counted in blocks of N
+inside each setting run, so a run with both polarities only counts the scans
+that pass the filter. See [Files tab](file-tab.md#average).

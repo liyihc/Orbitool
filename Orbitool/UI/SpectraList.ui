@@ -61,6 +61,11 @@
        <string>end time</string>
       </property>
      </column>
+     <column>
+      <property name="text">
+       <string>Scan settings</string>
+      </property>
+     </column>
     </widget>
    </item>
    <item>
@@ -87,6 +92,13 @@
        <widget class="QPushButton" name="exportNoiseLODPushButton">
         <property name="text">
          <string>Noise results</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="exportScanSettingsPushButton">
+        <property name="text">
+         <string>Scan settings</string>
         </property>
        </widget>
       </item>

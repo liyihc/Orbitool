@@ -16,6 +16,7 @@ class Spectrum(BaseDatasetStructure):
 class SpectrumInfo(BaseRowStructure):
     start_time: datetime
     end_time: datetime
+    scan_num: int = -1
 
     def get_show_str(self):
         return f"{self.start_time}-{self.end_time}"

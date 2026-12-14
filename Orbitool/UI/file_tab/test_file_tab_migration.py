@@ -11,6 +11,7 @@ goes through a stubbed DragHelper.
 """
 import os
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -335,6 +336,50 @@ def test_process_slots(env):
     assert env.dialogs == []
     assert env.busy == [True, False]
     assert not env.manager.busy
+
+
+def test_build_stores_the_matching_checkbox_state(env, monkeypatch):
+    ui = env.filetab.ui
+    ui.averageGroupBox.setChecked(True)
+    ui.wholeScanFilterCheckBox.setChecked(False)
+    ui.polarityCheckBox.setChecked(True)
+    try:
+        monkeypatch.setattr(
+            env.filetab, "_process_paths",
+            lambda paths: (lambda: ([], 0)))
+        env.filetab.processAll()
+        assert env.callback_hits == [1]
+        states = env.filetab.info.ui_state.states
+        assert states.get("averageGroupBox") == "checked"
+        assert states.get("polarityCheckBox") == "checked"
+    finally:
+        ui.polarityCheckBox.setChecked(False)
+        ui.averageGroupBox.setChecked(True)
+
+
+def test_preview_survives_an_invalid_time_range(env):
+    ui = env.filetab.ui
+    paths = env.filetab.pathlist.paths
+    boom = SimpleNamespace(path="boom", getFileHandler=lambda: (_ for _ in ()).throw(
+        AssertionError("the preview must not read files for an empty time range")))
+    old_start = ui.startDateTimeEdit.dateTime().toPython()
+    old_end = ui.endDateTimeEdit.dateTime().toPython()
+    paths.append(boom)
+    for widget in (ui.startDateTimeEdit, ui.endDateTimeEdit):
+        widget.blockSignals(True)
+    try:
+        ui.startDateTimeEdit.setDateTime(datetime(2026, 1, 2))
+        ui.endDateTimeEdit.setDateTime(datetime(2026, 1, 1))
+        env.reset()
+        env.filetab.refresh_matching_preview()
+        assert env.dialogs == []
+    finally:
+        for widget, value in ((ui.startDateTimeEdit, old_start),
+                              (ui.endDateTimeEdit, old_end)):
+            widget.setDateTime(value)
+            widget.blockSignals(False)
+        if boom in paths:
+            paths.remove(boom)
 
 
 def test_default_refused_while_busy(env):

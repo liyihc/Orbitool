@@ -5,7 +5,8 @@ from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple, Union, ca
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from Orbitool import logger, utils
-from Orbitool.models.file import FileSpectrumInfo, Path, PathList
+from Orbitool.models.file import (FileSpectrumInfo, Path, PathList,
+                                  preview_matching_settings)
 from Orbitool.UI.utils.utils import TableUtils
 from Orbitool.utils.readers import SkippedRawFileError
 
@@ -64,6 +65,118 @@ class Widget(QtWidgets.QWidget):
         ui.selectedPushButton.clicked.connect(self.processSelected)
         ui.allPushButton.clicked.connect(self.processAll)
 
+        ui.averageGroupBox.toggled.connect(self._sync_matching_setting_controls)
+        ui.wholeScanFilterCheckBox.toggled.connect(self._sync_matching_setting_controls)
+        for widget_signal in (
+                ui.nSpectraRadioButton.toggled,
+                ui.nMinutesRadioButton.toggled,
+                ui.periodRadioButton.toggled,
+                ui.nSpectraSpinBox.valueChanged,
+                ui.nMinutesLineEdit.editingFinished,
+                ui.startDateTimeEdit.dateTimeChanged,
+                ui.endDateTimeEdit.dateTimeChanged):
+            widget_signal.connect(self.refresh_matching_preview)
+
+    def _sync_matching_setting_controls(self, *args):
+        ui = self.ui
+        enabled = ui.averageGroupBox.isChecked()
+        ui.averageSeparatelyGroupBox.setEnabled(enabled)
+        whole_checked = ui.wholeScanFilterCheckBox.isChecked()
+        for checkbox in (ui.polarityCheckBox, ui.massCheckBox,
+                         ui.CiDCheckBox, ui.scanModeCheckBox):
+            checkbox.setEnabled(enabled and not whole_checked)
+
+    def _selected_matching_settings(self) -> Tuple[str, ...]:
+        ui = self.ui
+        if not ui.averageGroupBox.isChecked():
+            return ()
+        if ui.wholeScanFilterCheckBox.isChecked():
+            return ("string",)
+        selected = []
+        for checkbox, key in (
+                (ui.polarityCheckBox, "polarity"),
+                (ui.massCheckBox, "mass"),
+                (ui.CiDCheckBox, "CiD"),
+                (ui.scanModeCheckBox, "scan")):
+            if checkbox.isChecked():
+                selected.append(key)
+        return tuple(selected)
+
+    def _show_matching_preview(self, rows):
+        table = self.ui.scanSettingsPreviewTableWidget
+        table.clearContents()
+        table.setRowCount(len(rows))
+        for row_index, row in enumerate(rows):
+            settings = row.settings
+            full = str(settings.get("string") or "")
+            values = [
+                full,
+                str(settings.get("polarity") or ""),
+                str(settings.get("mass") or ""),
+                str(settings.get("CiD") or ""),
+                str(settings.get("scan") or ""),
+                str(row.scan_num),
+            ]
+            for column, value in enumerate(values):
+                item = QtWidgets.QTableWidgetItem(value)
+                if column == 0:
+                    item.setToolTip(full)
+                table.setItem(row_index, column, item)
+        table.resizeColumnsToContents()
+
+    @ui_task(mode="light")
+    async def refresh_matching_preview(self, *args):
+        ui = self.ui
+        # Always classify by the whole scan filter string, independent of the
+        # Average separately by checkboxes: this table shows what settings are
+        # present in the current time range before any Spectrum filters apply.
+        matching = ("string", "polarity", "mass", "CiD", "scan")
+        paths = list(self.pathlist.paths)
+        if not paths:
+            self._show_matching_preview([])
+            return
+        filters = {}
+        stats_filters = {}
+        time_range = (ui.startDateTimeEdit.dateTime().toPython(),
+                      ui.endDateTimeEdit.dateTime().toPython())
+        if time_range[0] >= time_range[1]:
+            self._show_matching_preview([])
+            return
+        kwargs = {}
+        if ui.nSpectraRadioButton.isChecked():
+            mode = "count"
+            kwargs["N"] = ui.nSpectraSpinBox.value()
+            if kwargs["N"] <= 0:
+                self._show_matching_preview([])
+                return
+        elif ui.nMinutesRadioButton.isChecked():
+            mode = "time"
+            try:
+                interval = str2timedelta(ui.nMinutesLineEdit.text())
+            except Exception:
+                self._show_matching_preview([])
+                return
+            if interval.total_seconds() <= 0:
+                self._show_matching_preview([])
+                return
+            kwargs["interval"] = interval
+        elif ui.periodRadioButton.isChecked():
+            mode = "time"
+            kwargs["periods"] = [period.model_copy()
+                                 for period in self.info.periods]
+            if not kwargs["periods"]:
+                self._show_matching_preview([])
+                return
+        else:
+            self._show_matching_preview([])
+            return
+        rows = await background(
+            lambda: preview_matching_settings(
+                paths, filters, stats_filters, matching, mode=mode,
+                time_range=time_range, **kwargs),
+            "preview matching settings")
+        self._show_matching_preview(rows)
+
     @property
     def info(self):
         return self.manager.workspace.info.file_tab
@@ -75,7 +188,9 @@ class Widget(QtWidgets.QWidget):
     def init_or_restore(self):
         self.showPaths()
         self.info.ui_state.restore_state(self.ui)
+        self._sync_matching_setting_controls()
         self.filter_helper.show_filter()
+        self.refresh_matching_preview()
 
     def updateState(self):
         ui = self.ui
@@ -88,6 +203,7 @@ class Widget(QtWidgets.QWidget):
         self.showPaths()
         if refresh_filters:
             self.filter_helper.show_filter()
+        self.refresh_matching_preview()
 
     def _importRawFiles(self, filepaths: Iterable[str]) -> List[Tuple[str, str]]:
         """Import file by file, skipping only `SkippedRawFileError`."""
@@ -132,6 +248,7 @@ class Widget(QtWidgets.QWidget):
         dialog.init_periods(start_time, end_time, time_interval)
         dialog.show_periods()
         dialog.exec()
+        self.refresh_matching_preview()
 
     @ui_task
     async def addThermoFile(self):
@@ -220,6 +337,17 @@ class Widget(QtWidgets.QWidget):
             self._refresh_paths()
             raise
 
+    def _set_time_range(self, start, end):
+        ui = self.ui
+        widgets = (ui.startDateTimeEdit, ui.endDateTimeEdit)
+        blocked = [widget.blockSignals(True) for widget in widgets]
+        try:
+            ui.startDateTimeEdit.setDateTime(start)
+            ui.endDateTimeEdit.setDateTime(end)
+        finally:
+            for widget, previous in zip(widgets, blocked):
+                widget.blockSignals(previous)
+
     def showPaths(self):
         ui = self.ui
         table = ui.tableWidget
@@ -239,8 +367,7 @@ class Widget(QtWidgets.QWidget):
             time_start, time_end = pathlist.timeRange
             if time_start is None:
                 return
-            ui.startDateTimeEdit.setDateTime(time_start)
-            ui.endDateTimeEdit.setDateTime(time_end)
+            self._set_time_range(time_start, time_end)
 
     @ui_task
     async def adjust_time(self):
@@ -250,8 +377,8 @@ class Widget(QtWidgets.QWidget):
         start, end = paths.timeRange
         if start is None:
             return
-        ui.startDateTimeEdit.setDateTime(start)
-        ui.endDateTimeEdit.setDateTime(end)
+        self._set_time_range(start, end)
+        self.refresh_matching_preview()
 
 
     @ui_task
@@ -272,6 +399,7 @@ class Widget(QtWidgets.QWidget):
     async def _show_spectra(self, paths: List[Path], msg: str, source: str):
         infos, skipped = await background(self._process_paths(paths), msg)
         self.info.spectrum_infos = infos
+        self.updateState()
         self._report_empty_windows(skipped, source)
         self.callback.emit()
 
@@ -294,18 +422,22 @@ class Widget(QtWidgets.QWidget):
 
         filters = self.info.getCastedUsedSpectrumFilters()
         stats_filters = self.info.getCastedScanstatsFilters()
+        matching = self._selected_matching_settings()
         if ui.averageGroupBox.isChecked():
             if ui.nSpectraRadioButton.isChecked():
                 num = ui.nSpectraSpinBox.value()
                 func = partial(FileSpectrumInfo.infosFromNumInterval,
-                               paths, num, filters, stats_filters, time_range)
+                               paths, num, filters, stats_filters, time_range,
+                               matching)
             elif ui.nMinutesRadioButton.isChecked():
                 interval = str2timedelta(ui.nMinutesLineEdit.text())
                 func = partial(FileSpectrumInfo.infosFromTimeInterval,
-                               paths, interval, filters, stats_filters, time_range)
+                               paths, interval, filters, stats_filters, time_range,
+                               matching)
             elif ui.periodRadioButton.isChecked():
                 func = partial(FileSpectrumInfo.infosFromPeriods,
-                               paths, filters, stats_filters, self.info.periods)
+                               paths, filters, stats_filters,
+                               self.info.periods, matching)
         else:
             func = partial(FileSpectrumInfo.infosFromPath_withoutAveraging,
                            paths, filters, stats_filters, time_range)

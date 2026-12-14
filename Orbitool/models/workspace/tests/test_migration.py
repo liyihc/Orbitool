@@ -69,6 +69,7 @@ def _assert_workspace(workspace: WorkSpace, era: str):
     assert len(spectrum_infos) == 2
     assert spectrum_infos[0].path == legacy.SPECTRUM_PATH
     assert spectrum_infos[0].filter == {"polarity": "1"}
+    assert [info.scan_num for info in spectrum_infos] == [-1, -1]
     if era == "2.4.3":
         assert len(info.file_tab.periods) == 1
         assert info.file_tab.periods[0].use_time()
@@ -123,10 +124,28 @@ def _assert_workspace(workspace: WorkSpace, era: str):
 
 def test_too_new_is_the_mirror_of_need_update():
     assert updater.too_new("99.0.0")
+    assert updater.too_new("2.7.1")
+    assert not updater.too_new("2.7.0")
     assert not updater.too_new("2.6.0")
     assert not updater.too_new("1.0.0")
     assert not updater.need_update("99.0.0")
     assert updater.need_update("1.0.0")
+
+
+def test_migration_adds_the_scan_num_column(tmp_path):
+    path = tmp_path / "legacy.Orbitool"
+    legacy.build(path, "2.4.3")
+
+    updater.update(str(path))
+
+    with h5py.File(path, "r") as f:
+        for group_path in ("info/file_tab/spectrum_infos",
+                           "info/noise_tab/denoised_spectrum_infos",
+                           "info/calibration_tab/calibrated_spectrum_infos"):
+            dataset = f[group_path]
+            assert "scan_num" in dataset.dtype.names
+            assert all(int(value) == -1 for value in dataset["scan_num"])
+        assert updater.get_version(str(path)) == "2.7.0"
 
 
 @pytest.mark.parametrize("era", legacy.ERAS)
@@ -137,7 +156,7 @@ def test_migrate_legacy_workspace(tmp_path, era):
 
     updater.update(str(path))
 
-    assert updater.get_version(str(path)) == "2.6.0"
+    assert updater.get_version(str(path)) == "2.7.0"
     assert not updater.need_update(updater.get_version(str(path)))
 
     workspace = _open(path)
@@ -157,7 +176,7 @@ def test_migration_resumes_a_half_migrated_copy(tmp_path, state):
 
     updater.update(str(path))
 
-    assert updater.get_version(str(path)) == "2.6.0"
+    assert updater.get_version(str(path)) == "2.7.0"
     workspace = _open(path)
     try:
         assert broken_entries == []
@@ -232,7 +251,7 @@ def test_migration_carries_the_legacy_period_end_column(tmp_path):
 
     updater.update(str(path))
 
-    assert updater.get_version(str(path)) == "2.6.0"
+    assert updater.get_version(str(path)) == "2.7.0"
     workspace = _open(path)
     try:
         assert broken_entries == []
@@ -278,7 +297,7 @@ def test_migration_accepts_a_tab_that_never_held_series(tmp_path):
 
     updater.update(str(path))
 
-    assert updater.get_version(str(path)) == "2.6.0"
+    assert updater.get_version(str(path)) == "2.7.0"
     workspace = _open(path)
     try:
         assert broken_entries == []
