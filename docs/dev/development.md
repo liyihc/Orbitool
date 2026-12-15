@@ -120,6 +120,10 @@ before changing their ownership, range lookup, or isotope matching.
     see [build-environment.md](build-environment.md)), then run again.
   - Pipeline: pyuic → Cython compile (deletes and rebuilds all `*.pyd`) → pytest →
     pyinstaller + UPX → zip.
+  - Full stage output is written to `dist/build.log`; the terminal prints one
+    line per stage and, on failure, the last 60 log lines. PyInstaller's exit
+    code, the presence of `Orbitool.exe`, and archive integrity/file count are
+    verified before the final zip is replaced.
   - The zip root holds `Orbitool.exe` plus its `_internal/` dependency bundle
     (PyInstaller 6 layout), with no launcher `.bat`. Settings and logs live next to
     the exe, outside `_internal`: settings save to `setting.json` via

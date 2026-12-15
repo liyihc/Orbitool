@@ -90,8 +90,10 @@ uv run --group build python build.py
 
 `build.py` runs the stages listed in
 [development.md](development.md#packaging-a-release) and aborts with a non-zero
-exit code on the first failure. The release bundle is trimmed to what the UI can
-reach; the drop lists and their rationale live in `Main.spec` (see
+exit code on the first failure. Full output goes to `dist/build.log` so the
+terminal stays short; failed stages print their log tail. The release bundle is
+trimmed to what the UI can reach; the drop lists and their rationale live in
+`Main.spec` (see
 [ADR 20261010 (slim release build)](../adr/packaging/20261010-slim-release-build-by-config.md)).
 
 Note: `build.py` refuses to run if `jedi` is importable — build in the
