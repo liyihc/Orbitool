@@ -7,6 +7,9 @@ Possible reasons and fixes, in any order:
 - Use Windows.
 - Install `.NET Framework` **≥ 4.7.2**
   ([download](https://dotnet.microsoft.com/en-us/download/dotnet-framework)).
+  Orbitool checks for it at start-up; when it is missing or too old, a prompt with
+  an **Open download page** button opens the installer page. Install it, then
+  start Orbitool again.
 - Avoid non-ASCII characters in the Orbitool path.
 - If Orbitool creates `log.txt` but shows no window, your antivirus is probably
   scanning it — wait; subsequent launches will be fast.

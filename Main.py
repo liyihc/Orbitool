@@ -4,6 +4,24 @@ import os
 import sys
 
 import crash
+import dotnet_runtime
+
+
+def _show_runtime_requirement(problem: dotnet_runtime.RuntimeRequirement) -> None:
+    from PySide6 import QtCore, QtGui, QtWidgets
+
+    box = QtWidgets.QMessageBox()
+    box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+    box.setWindowTitle(problem.title)
+    box.setText(problem.text)
+    download_button = box.addButton(
+        problem.button, QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(QtWidgets.QMessageBox.StandardButton.Close)
+    box.setDefaultButton(download_button)
+    box.exec()
+    if box.clickedButton() is download_button:
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(problem.download_url))
+
 
 if crash.is_spawn_child():
     # Every pool worker is a fresh interpreter whose __name__ is not
@@ -61,7 +79,26 @@ try:
 
         setting.set_global_var("app", app)
 
-        from Orbitool.UI import MainUiPy
+        problem = dotnet_runtime.check(setting.file.dotnet_driver)
+        if problem is not None:
+            logger.w(
+                "dotnet_runtime",
+                f"check() driver={setting.file.dotnet_driver} reason={problem.reason}")
+            _show_runtime_requirement(problem)
+            sys.exit(1)
+
+        try:
+            from Orbitool.UI import MainUiPy
+        except Exception as exc:
+            if not dotnet_runtime.is_runtime_load_failure(exc):
+                raise
+            logger.error(
+                "dotnet_runtime",
+                f"load_failure() driver={setting.file.dotnet_driver}",
+                exc_info=exc)
+            _show_runtime_requirement(
+                dotnet_runtime.load_failure(setting.file.dotnet_driver))
+            sys.exit(1)
 
         MainWin = MainUiPy.Window(args.workspacefile)
         MainWin.show()

@@ -10,6 +10,8 @@ dependencies = [
     "pydantic==2.13.5",
     "PySide6-Essentials==6.11.2",
     "pyteomics==5.0.1",
+    # When bumping pythonnet, verify its Python.Runtime.deps.json target and
+    # update dotnet_runtime.MIN_NETFX_RELEASE if it changed (test guards this).
     "pythonnet==3.2.0",
     "scipy==1.18.1",
     "sortedcontainers==2.4.0",
