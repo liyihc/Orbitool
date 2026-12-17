@@ -7,10 +7,15 @@ Possible reasons and fixes, in any order:
 - Use Windows.
 - Install `.NET Framework` **≥ 4.7.2**
   ([download](https://dotnet.microsoft.com/en-us/download/dotnet-framework)).
-  Orbitool checks for it at start-up; when it is missing or too old, a prompt with
-  an **Open download page** button opens the installer page. Install it, then
-  start Orbitool again.
+  If loading the runtime fails, Orbitool tells you when it is missing or too old
+  and offers an **Open download page** button. Install it, then start Orbitool
+  again.
 - Avoid non-ASCII characters in the Orbitool path.
+- If Orbitool says files are missing or the .NET runtime could not be loaded,
+  your antivirus may have quarantined files in `_internal/` (for example
+  `_internal/pythonnet/runtime/Python.Runtime.dll`) or the zip was not fully
+  extracted. Re-extract the full zip, restore the file if needed, and add the
+  Orbitool folder to your antivirus exclusions.
 - If Orbitool creates `log.txt` but shows no window, your antivirus is probably
   scanning it — wait; subsequent launches will be fast.
 

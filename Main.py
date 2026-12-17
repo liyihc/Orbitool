@@ -14,12 +14,14 @@ def _show_runtime_requirement(problem: dotnet_runtime.RuntimeRequirement) -> Non
     box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
     box.setWindowTitle(problem.title)
     box.setText(problem.text)
-    download_button = box.addButton(
-        problem.button, QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+    download_button = None
+    if problem.download_url is not None:
+        download_button = box.addButton(
+            "Open download page", QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(download_button)
     box.addButton(QtWidgets.QMessageBox.StandardButton.Close)
-    box.setDefaultButton(download_button)
     box.exec()
-    if box.clickedButton() is download_button:
+    if download_button is not None and box.clickedButton() is download_button:
         QtGui.QDesktopServices.openUrl(QtCore.QUrl(problem.download_url))
 
 
@@ -79,25 +81,17 @@ try:
 
         setting.set_global_var("app", app)
 
-        problem = dotnet_runtime.check(setting.file.dotnet_driver)
-        if problem is not None:
-            logger.w(
-                "dotnet_runtime",
-                f"check() driver={setting.file.dotnet_driver} reason={problem.reason}")
-            _show_runtime_requirement(problem)
-            sys.exit(1)
-
         try:
             from Orbitool.UI import MainUiPy
         except Exception as exc:
             if not dotnet_runtime.is_runtime_load_failure(exc):
                 raise
+            problem = dotnet_runtime.load_failure(setting.file.dotnet_driver)
             logger.error(
                 "dotnet_runtime",
-                f"load_failure() driver={setting.file.dotnet_driver}",
+                f"load_failure() driver={setting.file.dotnet_driver} reason={problem.reason}",
                 exc_info=exc)
-            _show_runtime_requirement(
-                dotnet_runtime.load_failure(setting.file.dotnet_driver))
+            _show_runtime_requirement(problem)
             sys.exit(1)
 
         MainWin = MainUiPy.Window(args.workspacefile)

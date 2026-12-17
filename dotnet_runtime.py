@@ -1,14 +1,18 @@
-"""Detect the .NET runtime Orbitool needs before the UI imports pythonnet.
+"""Diagnose the .NET runtime failure when the UI imports pythonnet.
 
 The UI import chain reaches the Thermo RAW reader, which imports ``clr`` at
 start-up.  When the selected runtime (.NET Framework by default, or .NET Core)
-is missing, that previously failed with an opaque pythonnet traceback; this
-module checks the machine first and describes what to install.  Stdlib-only and
-Qt-free so ``Main.py`` can call it before importing ``Orbitool.UI``.
+is missing, that previously failed with an opaque pythonnet traceback; on that
+failure this module checks the bundled files and the machine and describes what
+to install.  There is no start-up preflight, so nothing runs on a healthy start.
+Stdlib-only and Qt-free so ``Main.py`` can use it without ``Orbitool.UI``.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+import importlib.util
+from pathlib import Path
+import sys
 from typing import Literal
 
 Driver = Literal[".net framework", ".net core"]
@@ -34,13 +38,12 @@ _RUNTIME_LOAD_FAILURE_MARKERS = (
 
 @dataclass(frozen=True)
 class RuntimeRequirement:
-    """A missing runtime and the prompt that explains how to get it."""
+    """A missing runtime/file and the prompt that explains what to do."""
 
     title: str
     text: str
-    button: str
-    download_url: str
     reason: str
+    download_url: str | None = None
 
 
 def netfx_release() -> int | None:
@@ -62,6 +65,57 @@ def netfx_release() -> int | None:
         return None
 
 
+def _package_dir(package: str) -> Path | None:
+    try:
+        spec = importlib.util.find_spec(package)
+    except Exception:
+        return None
+    if spec is None:
+        return None
+    locations = list(spec.submodule_search_locations or ())
+    if locations:
+        return Path(locations[0])
+    if spec.origin:
+        return Path(spec.origin).parent
+    return None
+
+
+def missing_runtime_files() -> list[str]:
+    """Paths of pythonnet's bundled files that are missing or empty."""
+    arch = "amd64" if sys.maxsize > 2**32 else "x86"
+    required = (
+        ("pythonnet", ("runtime", "Python.Runtime.dll")),
+        ("clr_loader", ("ffi", "dlls", arch, "ClrLoader.dll")),
+    )
+    missing = []
+    for package, relative in required:
+        base = _package_dir(package)
+        path = base.joinpath(*relative) if base is not None else Path(package, *relative)
+        try:
+            present = path.is_file() and path.stat().st_size > 0
+        except OSError:
+            present = False
+        if not present:
+            missing.append(str(path))
+    return missing
+
+
+def _missing_files_problem(missing: list[str]) -> RuntimeRequirement:
+    files = "\n".join(f"  - {path}" for path in missing)
+    return RuntimeRequirement(
+        title="Orbitool files are missing",
+        text=(
+            "Orbitool cannot find files it needs to read Thermo .RAW files:\n\n"
+            f"{files}\n\n"
+            "This usually means antivirus software quarantined them or the "
+            "Orbitool zip was not fully extracted.\n\n"
+            "Re-extract the full zip (or restore the files and add the Orbitool "
+            "folder to your antivirus exclusions), then start Orbitool again."
+        ),
+        reason=f"missing files: {', '.join(missing)}",
+    )
+
+
 def coreclr_available() -> bool:
     """Whether a .NET runtime (Microsoft.NETCore.App >= 3.1) is installed."""
     try:
@@ -76,8 +130,8 @@ def coreclr_available() -> bool:
         return False
 
 
-def check(driver: str) -> RuntimeRequirement | None:
-    """Return the missing-runtime prompt for ``driver``, or None when usable."""
+def _missing_runtime_requirement(driver: str) -> RuntimeRequirement | None:
+    """The runtime-install prompt for ``driver``, or None when usable."""
     if driver == ".net core":
         if coreclr_available():
             return None
@@ -88,7 +142,6 @@ def check(driver: str) -> RuntimeRequirement | None:
                 "(Microsoft.NETCore.App 3.1 or newer) was found.\n\n"
                 "Install the latest .NET Runtime, then start Orbitool again."
             ),
-            button="Open download page",
             download_url=CORE_DOWNLOAD_URL,
             reason="coreclr not found",
         )
@@ -104,7 +157,6 @@ def check(driver: str) -> RuntimeRequirement | None:
             f"files, but a suitable version was not found ({found}).\n\n"
             "Install .NET Framework 4.8, then start Orbitool again."
         ),
-        button="Open download page",
         download_url=NETFX_DOWNLOAD_URL,
         reason=f"netfx {found}",
     )
@@ -124,16 +176,23 @@ def is_runtime_load_failure(exc: BaseException) -> bool:
 
 
 def load_failure(driver: str) -> RuntimeRequirement:
-    """The prompt for a runtime that passed the check but still failed to load."""
+    """The prompt after pythonnet failed to load; checks files then runtime."""
+    missing = missing_runtime_files()
+    if missing:
+        return _missing_files_problem(missing)
+    problem = _missing_runtime_requirement(driver)
+    if problem is not None:
+        return problem
     if driver == ".net core":
         return RuntimeRequirement(
             title="Orbitool could not load .NET Runtime",
             text=(
                 "Orbitool could not start the .NET runtime it is set to use "
                 "(.NET Core).\n\n"
-                "Install the latest .NET Runtime, then start Orbitool again."
+                "Install the latest .NET Runtime. If it is already installed, "
+                "check whether antivirus software quarantined files in the "
+                "Orbitool folder or re-extract the zip, then start Orbitool again."
             ),
-            button="Open download page",
             download_url=CORE_DOWNLOAD_URL,
             reason="coreclr load failed",
         )
@@ -142,10 +201,11 @@ def load_failure(driver: str) -> RuntimeRequirement:
         text=(
             "Orbitool could not start .NET Framework, which it needs to read "
             "Thermo .RAW files.\n\n"
-            "Make sure .NET Framework 4.7.2 or newer is installed and enabled, "
+            "Make sure .NET Framework 4.7.2 or newer is installed and enabled. "
+            "If it is already installed, check whether antivirus software "
+            "quarantined files in the Orbitool folder or re-extract the zip, "
             "then start Orbitool again."
         ),
-        button="Open download page",
         download_url=NETFX_DOWNLOAD_URL,
         reason="netfx load failed",
     )

@@ -1,7 +1,8 @@
-"""The pre-flight .NET runtime check and its download prompt text.
+"""The post-failure .NET runtime diagnosis and its prompt text.
 
-The check runs before the UI imports pythonnet; these tests drive the real
-root-level ``dotnet_runtime`` module with injected registry/runtime answers.
+There is no start-up preflight: when importing the UI raises a pythonnet load
+failure, ``dotnet_runtime.load_failure`` checks bundled files and the machine.
+These tests drive the real root-level module with injected answers.
 """
 
 from importlib import resources
@@ -25,45 +26,56 @@ def test_netfx_floor_matches_pythonnet_target_framework():
 
 
 def test_netfx_missing_or_old_offers_download(monkeypatch):
+    monkeypatch.setattr(dotnet_runtime, "missing_runtime_files", lambda: [])
     monkeypatch.setattr(dotnet_runtime, "netfx_release", lambda: None)
-    problem = dotnet_runtime.check(".net framework")
+    problem = dotnet_runtime.load_failure(".net framework")
 
-    assert problem is not None
+    assert problem.title == "Orbitool needs .NET Framework"
     assert "4.7.2" in problem.text
     assert "not found" in problem.reason
     assert problem.download_url == dotnet_runtime.NETFX_DOWNLOAD_URL
-    assert problem.button.startswith("Open ")
 
     monkeypatch.setattr(dotnet_runtime, "netfx_release", lambda: 378389)
-    problem = dotnet_runtime.check(".net framework")
+    problem = dotnet_runtime.load_failure(".net framework")
     assert problem is not None
     assert "found release 378389" in problem.reason
 
 
-def test_netfx_minimum_release_is_accepted(monkeypatch):
-    monkeypatch.setattr(
-        dotnet_runtime, "netfx_release",
-        lambda: dotnet_runtime.MIN_NETFX_RELEASE)
-    assert dotnet_runtime.check(".net framework") is None
-
+def test_netfx_old_is_reported_but_new_falls_back_to_load_failure(monkeypatch):
+    monkeypatch.setattr(dotnet_runtime, "missing_runtime_files", lambda: [])
     monkeypatch.setattr(
         dotnet_runtime, "netfx_release",
         lambda: dotnet_runtime.MIN_NETFX_RELEASE - 1)
-    assert dotnet_runtime.check(".net framework") is not None
+    assert dotnet_runtime.load_failure(".net framework").title == (
+        "Orbitool needs .NET Framework")
+
+    monkeypatch.setattr(
+        dotnet_runtime, "netfx_release",
+        lambda: dotnet_runtime.MIN_NETFX_RELEASE)
+    problem = dotnet_runtime.load_failure(".net framework")
+    assert problem.title == "Orbitool could not load .NET Framework"
+    assert problem.download_url == dotnet_runtime.NETFX_DOWNLOAD_URL
+    assert "antivirus" in problem.text.lower()
+    assert problem.reason == "netfx load failed"
 
 
 def test_coreclr_missing_offers_download(monkeypatch):
+    monkeypatch.setattr(dotnet_runtime, "missing_runtime_files", lambda: [])
     monkeypatch.setattr(dotnet_runtime, "coreclr_available", lambda: False)
-    problem = dotnet_runtime.check(".net core")
+    problem = dotnet_runtime.load_failure(".net core")
 
-    assert problem is not None
+    assert problem.title == "Orbitool needs .NET Runtime"
     assert "3.1" in problem.text
     assert problem.download_url == dotnet_runtime.CORE_DOWNLOAD_URL
 
 
-def test_coreclr_available_is_accepted(monkeypatch):
+def test_coreclr_available_falls_back_to_load_failure(monkeypatch):
+    monkeypatch.setattr(dotnet_runtime, "missing_runtime_files", lambda: [])
     monkeypatch.setattr(dotnet_runtime, "coreclr_available", lambda: True)
-    assert dotnet_runtime.check(".net core") is None
+    problem = dotnet_runtime.load_failure(".net core")
+
+    assert problem.title == "Orbitool could not load .NET Runtime"
+    assert problem.download_url == dotnet_runtime.CORE_DOWNLOAD_URL
 
 
 def test_runtime_load_failure_recognises_pythonnet_errors_in_chain():
@@ -79,10 +91,15 @@ def test_runtime_load_failure_recognises_pythonnet_errors_in_chain():
     assert not dotnet_runtime.is_runtime_load_failure(ValueError("unrelated"))
 
 
-def test_load_failure_prompt_matches_driver():
-    netfx = dotnet_runtime.load_failure(".net framework")
-    assert netfx.download_url == dotnet_runtime.NETFX_DOWNLOAD_URL
-    assert "4.7.2" in netfx.text
+def test_missing_bundled_file_is_reported_before_runtime_fallback(
+        monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        dotnet_runtime, "_package_dir", lambda package: tmp_path / package)
 
-    core = dotnet_runtime.load_failure(".net core")
-    assert core.download_url == dotnet_runtime.CORE_DOWNLOAD_URL
+    problem = dotnet_runtime.load_failure(".net framework")
+
+    assert problem.title == "Orbitool files are missing"
+    assert problem.download_url is None
+    assert "Python.Runtime.dll" in problem.text
+    assert "ClrLoader.dll" in problem.text
+    assert "antivirus" in problem.text.lower()
