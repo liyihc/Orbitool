@@ -4,7 +4,7 @@
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
-| [raw-reader.md](raw-reader.md) | `AverageScans` / RAW reader、Files tab 的容差、reader 复用、日志 | 进行中 |
+| [raw-reader.md](raw-reader.md) | `AverageScans` / RAW reader、Files tab 的容差、reader 复用、日志、Thermo RawFileReader .NET 8 迁移备选 | 进行中 |
 | [data.md](data.md) | 数据本身的问题，不是代码问题 | 待抽查 |
 | [peak-fit.md](peak-fit.md) | Peak Fit 的切换保存、翻页坐标、time series 用已改谱 | 待设计 |
 | [later.md](later.md) | 想清楚了再动的方向 | 暂缓 |

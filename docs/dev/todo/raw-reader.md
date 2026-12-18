@@ -58,3 +58,25 @@
 - [ ] 损坏缓存目前是 **per reader 实例**；多文件工作区里 reader 每个窗口重建（实测 `call#` 恒为 1），
       所以损坏文件每个受影响窗口都要重学一次（约 +250 ms）。提升为按路径的会话级可省掉 ——
       但会引入 reader 之外的状态，**已决定暂不做**。
+
+## 迁移备选：Thermo RawFileReader 的 .NET 8 版本（已验证，暂不迁）
+
+现状：仓库里的 `Orbitool/utils/readers/ThermoFisher.CommonCore.*.dll` 编译目标是
+`.NETFramework,Version=v4.5.1`，因此只能走 `.net framework`。2023 年加过 `.net core`
+驱动，但用旧 DLL 在 coreclr 下打开 `.RAW` 会 `IsOpen=False`，已移除该驱动。
+
+- 官方来源：<https://github.com/thermofisherlsms/RawFileReader>，`Libs/` 下按目标框架分：
+  - `Libs/NetCore/Net8/`：`thermofisher.commoncore.*.8.0.42.nupkg`，解压 `lib/net8.0/*.dll`
+  - `Libs/NetCore/Net5/`：7.1.21 DLL
+  - `Libs/Net48/`：5.1.0.27 nupkg；`Libs/Net471/`：5.0.0.93 DLL
+- 已验证 8.0.42 的 4 个 net8.0 DLL 与现有 `thermo.py` 接口基本兼容：
+  - pythonnet 3.2.0 + coreclr，.NET 8.0 和 .NET 10.0 下打开真实 `.RAW` 均成功
+    （`IsOpen=True`，scan1 TIC 一致；临时替换进 `readers/` 后
+    `ThermoFile` 得到 `massResolution=120000.0`，TIC 与旧 DLL 一致）
+- 迁移时要一起处理：
+  - 新 DLL 是 `net8.0`，**不能**再用 `.net framework`；需切回 coreclr 并要求用户安装
+    .NET 8+ 运行时，同时更新 `dotnet_runtime.py` 的版本检查/下载提示
+  - nupkg 声明的依赖：`CommandLineParser 2.9.1`、`OpenMcdf 3.1.4`、
+    `System.IO.FileSystem.AccessControl 5.0.0`，确认哪些需要随包带上
+  - 确认 `RawFileReader-DistributionLicense.doc` 的新版再分发条款
+  - 用真实 `.RAW` 回归平均谱、背景扣除、质量精度估计等完整流程
