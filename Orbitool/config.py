@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from multiprocessing import cpu_count
 from typing import List, Literal, Set
 import weakref
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from paths import CONFIG_PATH, LEGACY_CONFIG_PATH, RESOURCE_PATH, ROOT_PATH
 from .version import VERSION
 
@@ -28,7 +28,16 @@ class General(BaseModel):
 
 
 class File(BaseModel):
-    dotnet_driver: Literal[".net framework", ".net core"] = ".net framework"
+    dotnet_driver: Literal[".net framework"] = ".net framework"
+
+    @field_validator("dotnet_driver", mode="before")
+    @classmethod
+    def _migrate_core_driver(cls, value):
+        # Thermo Fisher's CommonCore DLLs target .NET Framework; coreclr can
+        # import them but cannot open RAW files, so old settings fall back.
+        if value == ".net core":
+            return ".net framework"
+        return value
 
 
 class Denoise(BaseModel):

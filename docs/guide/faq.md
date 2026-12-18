@@ -11,11 +11,15 @@ Possible reasons and fixes, in any order:
   and offers an **Open download page** button. Install it, then start Orbitool
   again.
 - Avoid non-ASCII characters in the Orbitool path.
-- If Orbitool says files are missing or the .NET runtime could not be loaded,
-  your antivirus may have quarantined files in `_internal/` (for example
+- If Orbitool says files are missing, damaged, or blocked by Windows, your
+  antivirus may have quarantined files in `_internal/` (for example
   `_internal/pythonnet/runtime/Python.Runtime.dll`) or the zip was not fully
-  extracted. Re-extract the full zip, restore the file if needed, and add the
-  Orbitool folder to your antivirus exclusions.
+  extracted. For files downloaded from the internet, right-click the zip,
+  open **Properties**, check **Unblock**, apply, then extract it to a new
+  folder. Or run in PowerShell:
+  `Get-ChildItem -LiteralPath '<Orbitool folder>\_internal' -Recurse -File | Unblock-File`.
+  Restore quarantined files if needed and add the Orbitool folder to your
+  antivirus exclusions.
 - If Orbitool creates `log.txt` but shows no window, your antivirus is probably
   scanning it — wait; subsequent launches will be fast.
 

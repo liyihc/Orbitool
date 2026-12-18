@@ -84,12 +84,13 @@ try:
         try:
             from Orbitool.UI import MainUiPy
         except Exception as exc:
-            if not dotnet_runtime.is_runtime_load_failure(exc):
+            problem = dotnet_runtime.diagnose_load_failure(
+                exc, setting.file.dotnet_driver)
+            if problem is None:
                 raise
-            problem = dotnet_runtime.load_failure(setting.file.dotnet_driver)
             logger.error(
                 "dotnet_runtime",
-                f"load_failure() driver={setting.file.dotnet_driver} reason={problem.reason}",
+                f"diagnose_load_failure() driver={setting.file.dotnet_driver} reason={problem.reason}",
                 exc_info=exc)
             _show_runtime_requirement(problem)
             sys.exit(1)

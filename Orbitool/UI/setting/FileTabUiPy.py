@@ -14,17 +14,9 @@ class Tab(BaseTab):
     def init(self, setting: _Setting):
         ui = self.ui
 
-        file = setting.file
-
         ui.dotnetDriverComboBox.clear()
         ui.dotnetDriverComboBox.addItem(".Net Framework (4.7.2, 4.8.*)", ".net framework")
-        ui.dotnetDriverComboBox.addItem(".Net Core (>=3.1)", ".net core")
-        match file.dotnet_driver:
-            case ".net framework":
-                index = 0
-            case ".net core":
-                index = 1
-        ui.dotnetDriverComboBox.setCurrentIndex(index)
+        ui.dotnetDriverComboBox.setCurrentIndex(0)
 
     def stash_setting(self, setting: _Setting):
         ui = self.ui

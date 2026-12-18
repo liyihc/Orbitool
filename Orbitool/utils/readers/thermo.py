@@ -10,18 +10,12 @@ from typing import Any, Counter, Dict, List, Optional, Tuple
 import os
 
 import numpy as np
-from Orbitool import logger, setting
+from Orbitool import logger
 
 from ..binary_search import indexBetween
 from .spectrum_filter import SpectrumFilter, SpectrumStats, StatsFilters
 from . import spectrum_filter
 
-match setting.file.dotnet_driver:
-    case ".net framework":
-        pass
-    case ".net core":
-        from pythonnet import load
-        load("coreclr")
 import clr
 
 
